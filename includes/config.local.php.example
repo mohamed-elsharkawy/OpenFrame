@@ -1,0 +1,24 @@
+<?php
+/**
+ * OpenFrame Lite - local configuration example.
+ *
+ * Copy this file to config.local.php and adjust the values. It is loaded
+ * by includes/config.php before the defaults, so nothing else needs to be
+ * edited. The web installer writes config.local.php for you.
+ */
+
+define('DB_HOST', '127.0.0.1');
+define('DB_PORT', 3306);
+define('DB_NAME', 'openframe_lite');
+define('DB_USER', 'root');
+define('DB_PASS', '');
+define('DB_PREFIX', 'opf_');
+
+/* Random secret for reversible password encryption (AES-256-CBC).
+   Generate one with: php -r "echo bin2hex(random_bytes(16));" */
+define('ENCRYPTION_KEY', 'change-me-to-a-random-32-char-string');
+
+/* Optional display overrides
+define('APP_NAME', 'OpenFrame Lite');
+define('APP_VERSION', '2.1.1');
+*/

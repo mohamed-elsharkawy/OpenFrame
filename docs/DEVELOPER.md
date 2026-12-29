@@ -1,6 +1,7 @@
-# OpenFrame — Developer reference
+# OpenFrame Lite — Developer reference
 
 This is the complete function and module reference. For install and a shorter index, see [README.md](../README.md).
+For a step-by-step tutorial with full modules, see [MODULE-DEVELOPMENT.md](MODULE-DEVELOPMENT.md).
 
 ---
 
@@ -17,6 +18,7 @@ This is the complete function and module reference. For install and a shorter in
 9. [QR codes — `includes/qrcode.php`](#9-qr-codes--includesqrcodephp)
 10. [Constants](#10-constants)
 11. [Conventions](#11-conventions)
+12. [OpenFrame Lite 2.x additions](#12-openframe-lite-2x-additions)
 
 ---
 
@@ -86,9 +88,11 @@ return [
 | `version` | string | `1.0.0` | Informational |
 | `icon` | string | `bi-puzzle` | Bootstrap Icons class |
 | `enabled` | bool | `true` | `false` → no route, no menu, HTTP 404 |
+| `system` | bool | `false` | System modules cannot be disabled from App Modules |
 | `order` | int | `100` | Sort (ascending) |
 | `group` / `group_en` / `group_ar` | string | `''` | Navbar dropdown. Empty = ungrouped |
-| `menu` | bool | `true` | `false` = routable but hidden from navbar/sidemenu |
+| `menu` | bool | `true` | `false` = routable but hidden from navbar |
+| `submenu` | bool | `true` | `false` = hidden from sidemenu |
 | `author` | string | — | Informational |
 | custom keys | mixed | — | Available as `$module['your_key']` |
 
@@ -133,7 +137,32 @@ Used by `login` and `otp`:
 'enabled' => false,
 ```
 
-The slug 404s. No need to delete the folder.
+The slug 404s. No need to delete the folder. Admins can also toggle it in
+App Modules; the value is written to both `info.php` and `opf_modules`.
+
+### 2.6 Split actions into `actions/`
+
+For anything larger than a demo, keep write handlers in separate files:
+
+```text
+modules/notes/
+├── info.php
+├── index.php
+└── actions/
+    ├── save.php
+    └── delete.php
+```
+
+```php
+// index.php
+$action = input('action');
+if ($action !== '' && is_file(__DIR__ . '/actions/' . $action . '.php')) {
+    require __DIR__ . '/actions/' . $action . '.php';
+    exit;
+}
+```
+
+See [MODULE-DEVELOPMENT.md](MODULE-DEVELOPMENT.md) for a complete worked example.
 
 ---
 
@@ -382,7 +411,30 @@ $user = db_find('users', 3);
 $city = db_find('cities', 'CAI', 'code');
 ```
 
+### `db_find_all($table, array $where = []): array`
+
+Every row matching a `column => value` map (ANDed), or all rows when the map is
+empty. The table name is logical (the prefix is applied for you).
+
+```php
+$all    = db_find_all('users');                        // every user
+$admins = db_find_all('users', ['level' => 'admin']);  // WHERE level = 'admin'
+```
+
+### `db_table_exists($table): bool`
+
+TRUE when the (prefixed) table exists in the database schema. Use it before
+querying an optional table; unlike `db_exists()` it checks the table itself, not
+its rows.
+
+```php
+if (db_table_exists('module_permissions')) { /* ... */ }
+```
+
 ### `db_exists($table, $where = '', array $params = []): bool`
+
+TRUE when at least one **row** matches. Note: without a `$where` clause this only
+tells you whether the table has rows, not whether the table exists.
 
 ```php
 if (db_exists('users', 'username = ?', ['sara'])) {
@@ -549,6 +601,22 @@ echo e(str_limit($row['body'], 60));
 
 If the script URL is `.../modules/<slug>/index.php`, redirect to the app root (except the login module). Call it as the first line of every module `index.php`.
 
+#### `js_json($data): string`
+
+JSON encoded for embedding inside a `<script>` block. Hex-escapes quotes, tags, ampersands and apostrophes, so it is XSS-safe. Never use `e(json_encode(...))` inside a script.
+
+```html
+<script>const fields = <?php echo js_json($fields); ?>;</script>
+```
+
+#### `of_guid(): string`
+
+Random RFC 4122 v4 GUID, e.g. `6f1c2b3a-9d4e-4f5a-8b7c-1d2e3f4a5b6c`.
+
+#### `of_department_code($name): string`
+
+Derives a 3-letter department code from an English name (`Finance` → `FIN`).
+
 ### 5.2 CSRF and flash
 
 #### `csrf_token(): string`
@@ -589,13 +657,25 @@ Basenames of `lang/*.php`, sorted (`['ar', 'en']`).
 
 Resolves `?lang=` → session → `en`. Caches for the request. Invalid codes fall back to `en`.
 
-#### `lang($key, $default = ''): string`
+#### `lang($key, $default = '', array $params = array()): string`
 
 ```php
 echo lang('common.save', 'Save');
+echo lang('appmodules.modules_synced', '{count} module(s) synced.', array('{count}' => 8));
 ```
 
 If the key is missing, returns `$default`, or the key itself when `$default` is `''`.
+`$params` are replaced with `strtr()` (placeholders such as `{count}`).
+
+#### `html_lang(): string` / `is_rtl(): bool` / `html_dir(): string`
+
+The current interface language, whether it is right-to-left, and `rtl`/`ltr`
+for the `dir` attribute.
+
+```php
+<html lang="<?php echo e(html_lang()); ?>" dir="<?php echo e(html_dir()); ?>">
+<?php if (is_rtl()): ?> ... <?php endif; ?>
+```
 
 ### 5.4 Authentication
 
@@ -624,6 +704,16 @@ require_any_level(['superadmin', 'admin']);
 #### `logout_user(): void`
 
 Unsets `user_id`, `user_level`, `user_name`, and OTP session keys; regenerates the session id; redirects to the landing module.
+
+#### `module_user_can_view($slug): bool` / `module_user_can_edit($slug): bool`
+
+Resolve access to one module, in order: explicit `opf_module_permissions` row →
+permission profiles → level defaults. Used by the menus, routes and pages.
+
+#### `user_profile_grants($user): array` / `user_department_ids($user): array`
+
+The merged profile grants for a user (`['permissions' => [...], 'modules' => [...]]`)
+and the ids of their departments. Cached per request.
 
 ### 5.5 TOTP
 
@@ -655,6 +745,12 @@ otpauth://totp/Issuer:user?secret=...&issuer=Issuer
 
 `true` when `$user['level']` is `superadmin` or `admin`.
 
+#### `otp_required_for($user): bool`
+
+`true` when the account has OTP enabled, or when it is privileged
+(`superadmin`/`admin`) and `OPENFRAME_OTP_POLICY` is `admins_required`
+(the default policy is `optional`).
+
 #### `otp_finish_login(array $user): void`
 
 Regenerates session id, sets `user_id`, `user_level`, `user_name`, `otp_verified = 1`, clears pending OTP keys.
@@ -663,19 +759,30 @@ Regenerates session id, sets `user_id`, `user_level`, `user_name`, `otp_verified
 
 Loads `qrcode.php` if needed and returns an HTML table QR (quiet zone included). Empty string if the encoder is missing.
 
-### 5.6 Password encryption
+### 5.6 Password storage
 
-Login compares `decrypt_password($user['password_hash']) === $password`. This is reversible AES-256-CBC (not `password_hash()`). The key is `ENCRYPTION_KEY`.
+New passwords are stored with `password_hash()` (one-way). Older installations
+may still contain reversible AES-256-CBC values; they are accepted once and
+upgraded automatically at the next successful login.
 
-#### `encrypt_password($plain): string`
+#### `password_store($plain): string`
 
-IV + ciphertext, base64.
+Returns a `password_hash()` value using PHP's default algorithm.
 
-#### `decrypt_password($encrypted): string|false`
+#### `password_check($plain, $stored): bool`
 
-`false` on decode failure.
+Verifies a password against a modern hash or a legacy AES value.
 
-Change `ENCRYPTION_KEY` only if you re-encrypt every stored password.
+#### `password_needs_upgrade($stored): bool`
+
+TRUE when `$stored` is a legacy value that should be re-saved with
+`password_store()` after a successful check.
+
+#### `encrypt_password($plain): string` / `decrypt_password($encrypted): string|false`
+
+Legacy AES-256-CBC helpers, kept only for old values. `ENCRYPTION_KEY` now
+lives in `includes/config.local.php` and can be removed once every account has
+logged in once.
 
 ### 5.7 `load_modules(): array`
 
@@ -750,6 +857,37 @@ Subset with `enabled` truthy. Used by the router and menus.
 
 Modules with `'menu' => false` are still in this list; the navbar skips them with `if ($module['menu'] === false) continue;`.
 
+### `sync_modules_to_db($force = false): int`
+
+Scans `modules/` and upserts each module into `opf_modules`. New modules are inserted; existing rows are only refreshed when `$force` is true. The `enabled` flag is always preserved. Called by the App Modules refresh button.
+
+### `module_set_flags($slug, array $flags): bool`
+
+Writes `enabled` and/or `system` to **both** `modules/<slug>/info.php` and `opf_modules`.
+
+```php
+module_set_flags('notes', ['enabled' => false]);
+```
+
+### `module_set_info_values($slug, array $values): bool`
+
+Writes arbitrary string/boolean values into `info.php` (used by the App Modules editor).
+
+```php
+module_set_info_values('notes', ['name_en' => 'My notes', 'menu' => false]);
+```
+
+### Group visibility helpers
+
+| Function | Purpose |
+|---|---|
+| `get_groups_config()` | Contents of `includes/groups.php`. |
+| `find_group_config($name)` | One group by key, English or Arabic name. |
+| `is_group_visible_in_menu($name)` | Navbar visibility flag. |
+| `is_group_visible_in_submenu($name)` | Sidemenu visibility flag. |
+
+Regenerate `includes/groups.php` with `cron_generate_groups_file()` in `cron.php` (or App Modules → Refresh).
+
 ---
 
 ## 8. Routes — `includes/routes.php`
@@ -799,13 +937,15 @@ Prefer `otp_qr_html($uri)` from helpers in application code.
 | `OPENFRAME` | `index.php` | Framework booted (guards layout files). |
 | `OPENFRAME_PATH` | `config.php` | Absolute filesystem root. |
 | `OPENFRAME_URL` | `config.php` | Base URL, no trailing slash (`''` at domain root). |
-| `APP_NAME` | `config.php` | Default `OpenFrame`. |
-| `APP_VERSION` | `config.php` | Default `1.0.0`. |
+| `APP_NAME` | `config.php` | Default `OpenFrame Lite`. |
+| `APP_VERSION` | `config.php` | Default `2.1.1`. |
 | `APP_LOGO_PATH` | `config.php` | Logo URL. |
 | `APP_LOGO_MAX_WIDTH` / `_HEIGHT` | `config.php` | Navbar logo box. |
 | `DB_HOST` `DB_PORT` `DB_NAME` `DB_USER` `DB_PASS` `DB_CHARSET` | `config.php` | PDO DSN. |
 | `DB_PREFIX` | `config.php` | Default `opf_`. |
 | `ENCRYPTION_KEY` | `config.php` | AES key material for `encrypt_password()`. |
+| `OPENFRAME_OTP_POLICY` | `config.php` | `optional` (default) or `admins_required`. |
+| `OPENFRAME_DEFAULT_LANG` | `config.php` | Default interface language (`ar`). |
 
 Session extras (not constants): `landing_page` (default `login`), `module_selector`, `devtool_disabled`, `lang`.
 
@@ -823,3 +963,90 @@ Session extras (not constants): `landing_page` (default `login`), `module_select
 8. **OTP** is only for admin and superadmin. Superadmin resets secrets from the Users module.
 
 Built-in table `opf_users` columns: `id`, `username`, `full_name`, `password_hash`, `level`, `permissions`, `otp_secret`, `otp_enabled`, `created_at`, `updated_at`.
+
+## 12. OpenFrame Lite 2.x additions
+
+Functions added with the permissions, departments, export/import and module
+administration features.
+
+### 12.1 Engine helpers (`includes/engine.php`)
+
+| Function | Purpose |
+|---|---|
+| `of_engine_ensure()` | Install/upgrade the engine tables (idempotent). |
+| `of_db_column_exists($table, $column)` | TRUE when a column exists on a logical table. |
+| `of_db_add_column($table, $column, $definition)` | Add a column when missing. |
+| `of_departments_schema_ensure()` | Upgrade the departments table. |
+
+### 12.2 Events (`includes/events.php`)
+
+`business_on($event, callable $listener)` registers an in-process listener and
+`business_event($event, array $context = [])` fires it synchronously:
+
+```php
+business_on('business.record.created', function ($context) {
+    // $context['record_id'], $context['record'], ...
+});
+
+business_event('business.record.created', ['record_id' => $id, 'record' => $data]);
+```
+
+### 12.3 Export & import
+
+Self-contained, offline exporters/importers - no Composer packages. Require the files where
+you need them:
+
+```php
+require_once OPENFRAME_PATH . '/includes/export.php';
+require_once OPENFRAME_PATH . '/includes/import.php';
+```
+
+#### `of_export_formats(): array` / `of_export_meta($format): array`
+
+Supported formats (`csv`, `xlsx`, `docx`, `pdf`) and their metadata (extension, MIME type).
+
+#### `of_export_send($format, $basename, array $columns, array $rows, $title = 'Data'): void`
+
+Sends a download and stops. `$columns` maps `db_column => label`.
+
+```php
+$rows = db_rows('SELECT * FROM ' . db_table('countries'));
+of_export_send('xlsx', 'countries', ['id' => 'ID', 'name_en' => 'Name'], $rows, 'Countries');
+```
+
+#### `of_export_build($format, $columns, $rows, $title): string`
+
+Same formats, returned as a string instead of being sent.
+
+#### `of_import_formats(): array`
+
+Supported import formats.
+
+#### `of_import_read($path, $ext = null): array`
+
+Rows of a CSV, XLSX or DOCX file (array of arrays; the first row is usually the header).
+XLSX understands shared strings, inline strings and date cells; DOCX reads the first table
+(or paragraphs when there is no table).
+
+#### `of_import_map(array $rows, array $columns): array`
+
+Maps the header row onto allowed columns (matched case-insensitively by column name *or*
+label). Returns `records`, `mapped`, `ignored` and `skipped`.
+
+#### `of_import_coerce($value, $columnType): mixed`
+
+Converts a string to int/float/date/datetime/bool/null for a database column type
+(e.g. `int(11)`, `date`, `tinyint(1)`).
+
+> PDF export uses the PDF standard fonts (single byte), so non-Latin text appears as `?`.
+> Use XLSX, DOCX or CSV for Arabic.
+
+### 12.4 Notifications (`includes/notifications.php`)
+
+| Function | Purpose |
+|---|---|
+| `notify_user($userId, $type, $title, $message, $data = [])` | Queue an in-app notification. |
+| `notify_inbox($userId, $limit = 20)` | Latest notifications for a user. |
+| `notify_unread_count($userId)` | Unread notifications. |
+| `notify_mark_read($id, $userId)` / `notify_mark_all_read($userId)` | Mark as read. |
+| `notify_process_queue($limit = 100)` | Deliver queued notifications (cron). |

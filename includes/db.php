@@ -268,6 +268,34 @@ function db_find($table, $id, $key = 'id')
 }
 
 /**
+ * Fetch all rows matching a column => value map, or every row when the
+ * map is empty.
+ *
+ *   $users = db_find_all('users');                       // all rows
+ *   $admins = db_find_all('users', ['role' => 'admin']);  // WHERE role = 'admin'
+ *
+ * @param string $table
+ * @param array  $where  column => value pairs (ANDed)
+ * @return array<int,array>
+ */
+function db_find_all($table, array $where = array())
+{
+    $sql = 'SELECT * FROM ' . db_table($table);
+    $params = array();
+
+    if (!empty($where)) {
+        $clauses = array();
+        foreach ($where as $column => $value) {
+            $clauses[] = db_ident($column) . ' = ?';
+            $params[] = $value;
+        }
+        $sql .= ' WHERE ' . implode(' AND ', $clauses);
+    }
+
+    return db_rows($sql, $params);
+}
+
+/**
  * Check whether a table exists in the database.
  *
  * @param string $table  table name without prefix (e.g. 'modules')

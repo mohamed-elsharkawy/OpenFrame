@@ -1,4 +1,13 @@
 <?php
+if (!defined('OPENFRAME')) {
+    http_response_code(403);
+    exit('Direct access is not allowed.');
+}
+
+if (!module_user_can_edit('appmodules')) {
+    abort(403, lang('err.forbidden', 'You are not allowed to do that.'));
+}
+
 /**
  * OpenFrame — Module: AppModules / Action: save_permissions
  * Save user permissions for a module.
@@ -13,7 +22,7 @@ $moduleSlug = input('module_slug');
 $canView = isset($_POST['can_view']) && is_array($_POST['can_view']) ? $_POST['can_view'] : array();
 $canEdit = isset($_POST['can_edit']) && is_array($_POST['can_edit']) ? $_POST['can_edit'] : array();
 
-if (!$moduleSlug) {
+if (!$moduleSlug || !get_module($moduleSlug)) {
     flash('danger', lang('appmodules.invalid_slug', 'Invalid module slug.'));
     redirect(url('index.php?module=appmodules'));
     exit;

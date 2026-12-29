@@ -1,8 +1,6 @@
 <?php
-session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
-ini_set('log_errors', 0);
+ini_set('log_errors', 1);
 /**
  * OpenFrame — Entry point
  * -----------------------
@@ -31,6 +29,9 @@ require __DIR__ . '/includes/helpers.php';
 require __DIR__ . '/includes/db.php';
 require __DIR__ . '/includes/modules.php';
 require __DIR__ . '/includes/routes.php';
+
+/* Errors are only shown in development (OPENFRAME_DEBUG in config.local.php). */
+ini_set('display_errors', (defined('OPENFRAME_DEBUG') && OPENFRAME_DEBUG) ? '1' : '0');
 
 /* ------------------------------------------------------------------
  * Language handling — process ?lang= parameter FIRST so it is available
@@ -81,8 +82,10 @@ if (isset($_GET['toggle_devtool'])) {
 }
 
 /* ------------------------------------------------------------------
- * TOTP gate — superadmin / admin must verify OTP before any module.
- * Regular users skip OTP. Pending OTP is not a full login.
+ * TOTP gate — superadmin / admin must verify OTP before any module,
+ * and any account that enabled two-factor authentication must too.
+ * Regular users who never enabled OTP skip the challenge.
+ * Pending OTP is not a full login.
  * ------------------------------------------------------------------ */
 $current = current_module();
 $otpPendingId = (int) app_session_get('otp_pending_user_id', 0);
@@ -97,7 +100,7 @@ if ($otpPendingId > 0) {
     }
 } else {
     $authed = current_user();
-    if ($authed && otp_is_privileged($authed) && empty(app_session_get('otp_verified'))) {
+    if ($authed && otp_required_for($authed) && empty(app_session_get('otp_verified'))) {
         app_session_set('otp_pending_user_id', (int) $authed['id']);
         app_session_forget('user_id', 'user_level', 'user_name');
         $params = array('module' => 'otp');
@@ -111,7 +114,9 @@ if ($otpPendingId > 0) {
        Set landing_page to false to disable this behavior. */
     $landing = app_session_get('landing_page', 'login');
     if ($landing !== false && !$authed) {
-        if ($current !== $landing) {
+        // The sign-in flow must always stay reachable.
+        $isAuthFlow = in_array($current, array('login', 'otp'), true);
+        if ($current !== $landing && !$isAuthFlow) {
             $params = array('module' => $landing);
             if (!empty(app_session_get('lang'))) {
                 $params['lang'] = app_session_get('lang');

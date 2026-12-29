@@ -102,6 +102,37 @@ function cron_generate_groups_file($basePath = null)
         }
     }
 
+    // Include groups defined in the modules table (admin-edited in App Modules).
+    if (function_exists('db_table') && db_table_exists('modules')) {
+        $columns = db_rows('SHOW COLUMNS FROM ' . db_table('modules'));
+        $names = array();
+        foreach ($columns as $col) {
+            $names[] = $col['Field'];
+        }
+        if (in_array('group_name', $names, true)) {
+            $select = 'group_name' . (in_array('group_name_ar', $names, true) ? ', group_name_ar' : '');
+            foreach (db_rows('SELECT ' . $select . ' FROM ' . db_table('modules') . ' WHERE group_name IS NOT NULL AND group_name <> \'\'') as $row) {
+                $nameEn = trim((string) $row['group_name']);
+                $nameAr = isset($row['group_name_ar']) ? trim((string) $row['group_name_ar']) : '';
+                $key = cron_group_key($nameEn);
+                if ($key === '') {
+                    continue;
+                }
+                if (!isset($discovered[$key])) {
+                    $discovered[$key] = array(
+                        'key'     => $key,
+                        'name_en' => $nameEn,
+                        'name_ar' => $nameAr,
+                        'menu'    => true,
+                        'submenu' => true,
+                    );
+                } elseif ($discovered[$key]['name_ar'] === '' && $nameAr !== '') {
+                    $discovered[$key]['name_ar'] = $nameAr;
+                }
+            }
+        }
+    }
+
     // Merge: keep discovered groups, preserve admin-toggled visibility from existing
     $merged = array();
     foreach ($discovered as $key => $group) {
@@ -207,4 +238,27 @@ function cron_export_groups_php(array $groups)
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     $groups = cron_generate_groups_file(__DIR__);
     echo "Generated includes/groups.php with " . count($groups) . " group(s).\n";
+}
+
+/**
+ * Process engine scheduled tasks: the notification queue.
+ * Call from system cron (e.g. every minute).
+ *
+ * @return array  summary of processed items
+ */
+function cron_process_engine()
+{
+    if (!defined('OPENFRAME_PATH')) {
+        define('OPENFRAME_PATH', __DIR__);
+    }
+    require_once OPENFRAME_PATH . '/includes/config.php';
+    require_once OPENFRAME_PATH . '/includes/helpers.php';
+    require_once OPENFRAME_PATH . '/includes/db.php';
+    require_once OPENFRAME_PATH . '/includes/engine.php';
+
+    of_engine_ensure();
+
+    return array(
+        'notifications_sent' => notify_process_queue(100),
+    );
 }

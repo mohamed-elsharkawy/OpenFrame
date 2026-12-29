@@ -15,6 +15,7 @@ return [
     'version'        => '1.0.0',
     'icon'           => 'bi-globe',
     'enabled'        => true,
+    'system'         => false,
     'order'          => 55,
     'group_en'       => 'System Configuration',
     'group_ar'       => 'إعدادات النظام',

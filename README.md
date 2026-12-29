@@ -1,8 +1,8 @@
-# OpenFrame
+# OpenFrame Lite
 
 **A small, module-driven PHP framework.** One `index.php`, one folder per screen, Bootstrap 5 out of the box — and nothing to learn beyond plain PHP.
 
-OpenFrame is deliberately tiny. There is no templating language, no ORM, no dependency injection and no build step. A module is a folder with an `info.php` and an `index.php`. A database row is a `db_insert()` call. If you can write PHP, you can read this entire framework in a short sitting.
+OpenFrame Lite is deliberately tiny. There is no templating language, no ORM, no dependency injection and no build step. A module is a folder with an `info.php` and an `index.php`. A database row is a `db_insert()` call. If you can write PHP, you can read this entire framework in a short sitting.
 
 ```text
 index.php?module=home  →  includes/config.php     (settings + session)
@@ -20,9 +20,13 @@ index.php?module=home  →  includes/config.php     (settings + session)
 | Document | What it covers |
 |---|---|
 | [README.md](README.md) | Install, structure, modules, actions, function index |
+| [INSTALL.md](INSTALL.md) | Installing OpenFrame Lite |
+| [docs/USER-MANUAL.md](docs/USER-MANUAL.md) | Every bundled module explained |
+| [docs/MODULE-DEVELOPMENT.md](docs/MODULE-DEVELOPMENT.md) | Step-by-step module creation with examples |
 | [docs/DEVELOPER.md](docs/DEVELOPER.md) | Full function reference with examples |
 | [docs/OpenFrame-User-Guide.md](docs/OpenFrame-User-Guide.md) | Tutorial-style walkthrough |
-| [docs/examples/notes_crud](docs/examples/notes_crud) | Ready-to-copy CRUD module |
+| [docs/examples/notes](docs/examples/notes) | Ready-to-copy CRUD module |
+| [CHANGELOG.md](CHANGELOG.md) | Version history |
 
 ---
 
@@ -53,7 +57,7 @@ index.php?module=home  →  includes/config.php     (settings + session)
 | **Zero-config URLs** | `index.php?module=notes` — works in `/`, in a sub-folder, with or without URL rewriting. |
 | **PDO data layer** | Lazy connection, prepared statements, table prefix (`opf_`), and CRUD helpers. |
 | **Auth + roles** | Login, logout, `superadmin` / `admin` / `user` levels. |
-| **TOTP for admins** | Superadmin and admin must scan a QR code and enter a 6-digit code. Regular users skip OTP. QR codes are generated **offline**. |
+| **Optional TOTP** | Any user can enable two-factor authentication from their profile and then enters a 6-digit code at sign-in. Admins can be forced with `OPENFRAME_OTP_POLICY = 'admins_required'`. QR codes are generated **offline**. |
 | **English + Arabic** | `lang/en.php` and `lang/ar.php`. RTL layout, navbar and sidemenu swap automatically. |
 | **Bootstrap 5.3 bundled** | CSS, JS and Bootstrap Icons ship inside `assets/` — the app works offline. |
 | **No build step** | No Composer required to run. No Node.js. |
@@ -99,7 +103,7 @@ Edit `includes/config.php`:
 ```php
 define('DB_HOST', '127.0.0.1');
 define('DB_PORT', 3306);
-define('DB_NAME', 'openframe');
+define('DB_NAME', 'openframe_lite');
 define('DB_USER', 'root');
 define('DB_PASS', 'your-password');
 define('DB_CHARSET', 'utf8mb4');
@@ -109,8 +113,8 @@ define('DB_PREFIX', 'opf_');
 Create the database and import the schema:
 
 ```bash
-mysql -h 127.0.0.1 -u root -p -e "CREATE DATABASE IF NOT EXISTS openframe CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-mysql -h 127.0.0.1 -u root -p openframe < schema.sql
+mysql -h 127.0.0.1 -u root -p -e "CREATE DATABASE IF NOT EXISTS openframe_lite CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mysql -h 127.0.0.1 -u root -p openframe_lite < schema.sql
 ```
 
 `schema.sql` includes the full reference data: **250 countries** and **~209,000
@@ -137,9 +141,9 @@ All default passwords are `password` (encrypted with `encrypt_password()`).
 
 | Username | Level | OTP |
 |---|---|---|
-| `superadmin` | superadmin | Required (QR on first sign-in) |
-| `admin` | admin | Required (QR on first sign-in) |
-| `user` | user | Not used |
+| `superadmin` | superadmin | Optional (enable from Profile) |
+| `admin` | admin | Optional (enable from Profile) |
+| `user` | user | Optional (enable from Profile) |
 
 **Change these passwords immediately** on any shared or production server.
 
@@ -170,15 +174,25 @@ openframe/
 │   ├── login/                Sign in / sign out
 │   ├── otp/                  TOTP challenge (admins)
 │   ├── profile/              Current user profile
-│   └── users/                User CRUD + OTP reset (superadmin)
+│   ├── users/                User CRUD + OTP reset
+│   ├── countries/            Country reference data
+│   ├── cities/               City reference data
+│   ├── appmodules/           Module administration
+│   ├── permissions/          Permission profiles
+│   ├── departments/          Department hierarchy
+│   ├── system_settings/      Application settings
+│   ├── data_export/          Export / import tables
+│   └── landing/              Public welcome page
 ├── lang/
 │   ├── en.php
 │   └── ar.php
 ├── assets/                   Bootstrap, icons, images (offline)
 └── docs/
+    ├── USER-MANUAL.md        Every bundled module explained
+    ├── MODULE-DEVELOPMENT.md Build a module step by step
     ├── DEVELOPER.md          Full function reference
     ├── OpenFrame-User-Guide.md
-    └── examples/notes_crud/  Copy-paste CRUD module
+    └── examples/notes/       Copy-paste CRUD module
 ```
 
 Only `modules/` grows as you build. Everything else is infrastructure you configure once.
@@ -195,7 +209,7 @@ Only `modules/` grows as you build. Everything else is infrastructure you config
 4. `db.php` — PDO (connection opens on first query).
 5. `modules.php` / `routes.php` — discover modules and build routes.
 6. Apply `?lang=`, load translations, ensure OTP columns exist.
-7. TOTP gate (admin/superadmin) or landing-page redirect (guests).
+7. TOTP gate (when required for the account) or landing-page redirect (guests).
 8. `header.php` — layout, navbar, sidemenu, flash messages.
 9. `load_module()` — `require modules/<slug>/index.php`.
 10. `footer.php` — scripts and closing tags.
@@ -213,8 +227,17 @@ Unknown or disabled modules return HTTP 404.
 | `otp` | Hidden | Superadmin / admin after password, before the app. |
 | `profile` | Yes | Any logged-in user. |
 | `users` | Yes | Superadmin and admin. Superadmin can reset any user's OTP. |
+| `countries` | Yes | Country reference list (250 countries). |
+| `cities` | Yes | City reference list (~209,000 places). |
+| `appmodules` | Yes | Module administration: enable/disable, refresh, permissions. |
+| `permissions` | Yes | Permission profiles assigned to users/departments. |
+| `departments` | Yes | Department hierarchy and members. |
+| `system_settings` | Yes | App name, logo, landing mode, DB prefix. |
+| `data_export` | Yes | Export/import any table (CSV, XLSX, DOCX, PDF). |
+| `landing` | Yes | Public welcome page with login link. |
 
 Set `'menu' => false` in `info.php` to keep a module routable but out of the navbar and sidemenu.
+Admins can enable/disable modules and edit their metadata from **App Modules**.
 
 ---
 
@@ -459,6 +482,8 @@ Every public function in the application. Signatures and examples: [docs/DEVELOP
 | `abort($code = 404, $message = '')` | never | HTTP error page and `exit`. |
 | `now()` | string | `Y-m-d H:i:s`. |
 | `str_limit($value, $limit = 80, $end = '…')` | string | Truncate with ellipsis. |
+| `js_json($data)` | string | XSS-safe JSON for embedding in `<script>`. |
+| `of_guid()` | string | Random RFC 4122 v4 GUID. |
 | `require_framework()` | void | Block direct access to `modules/*/index.php`. |
 
 **CSRF and flash**
@@ -477,7 +502,9 @@ Every public function in the application. Signatures and examples: [docs/DEVELOP
 |---|---|---|
 | `get_available_languages()` | array | Codes from `lang/*.php`. |
 | `load_lang()` | array | Load `en` / `ar` (or `?lang=`). Cached per request. |
-| `lang($key, $default = '')` | string | Translate a key. |
+| `lang($key, $default = '', $params = [])` | string | Translate a key, with optional `{placeholder}` replacement. |
+| `html_lang()` | string | Current language code. |
+| `is_rtl()` / `html_dir()` | bool / string | Right-to-left check and `rtl`/`ltr`. |
 
 **Auth**
 
@@ -488,6 +515,10 @@ Every public function in the application. Signatures and examples: [docs/DEVELOP
 | `require_level($level)` | void | Exact level or 403. |
 | `require_any_level(array $levels)` | void | One of the levels or 403. |
 | `logout_user()` | never | Clear session and redirect to landing. |
+| `module_user_can_view($slug)` | bool | Module access (permissions, profiles, level). |
+| `module_user_can_edit($slug)` | bool | Edit access for a module. |
+| `user_profile_grants($user)` | array | Merged permission-profile grants. |
+| `user_department_ids($user)` | array | Department ids of a user. |
 
 **TOTP**
 
@@ -499,6 +530,7 @@ Every public function in the application. Signatures and examples: [docs/DEVELOP
 | `otp_verify($secret, $code, $window = 1)` | bool | Accept ±`$window` time steps. |
 | `otp_provisioning_uri($secret, $username, $issuer)` | string | `otpauth://totp/…` URI. |
 | `otp_is_privileged($user)` | bool | `superadmin` or `admin`. |
+| `otp_required_for($user)` | bool | OTP enabled, or privileged under the `admins_required` policy. |
 | `otp_finish_login(array $user)` | void | Set session after password (users) or OTP (admins). |
 | `otp_qr_html($data, $modulePx = 6)` | string | Offline HTML QR table. |
 
@@ -530,6 +562,8 @@ Every public function in the application. Signatures and examples: [docs/DEVELOP
 | `db_update($table, array $data, $where, $params)` | int | Affected rows. |
 | `db_delete($table, $where, $params)` | int | Deleted rows. |
 | `db_find($table, $id, $key = 'id')` | array\|null | Row by key. |
+| `db_find_all($table, $where = [])` | array | All rows matching a column map. |
+| `db_table_exists($table)` | bool | Table exists in the schema? |
 | `db_exists($table, $where, $params)` | bool | Any match? |
 | `db_count($table, $where, $params)` | int | Count. |
 | `db_transaction(callable $callback)` | mixed | Callback result. |
@@ -544,6 +578,12 @@ Every public function in the application. Signatures and examples: [docs/DEVELOP
 | `get_module($slug)` | array\|null | One module. |
 | `enabled_modules()` | array | `enabled => true` only. |
 | `get_modules_by_group()` | array | `{ ungrouped, groups }` for navbar/sidemenu. |
+| `sync_modules_to_db($force = false)` | int | Scan `modules/` into the database. |
+| `module_set_flags($slug, $flags)` | bool | Write `enabled`/`system` to `info.php` and DB. |
+| `module_set_info_values($slug, $values)` | bool | Write arbitrary values into `info.php`. |
+| `find_group_config($name)` | array\|null | Group settings from `includes/groups.php`. |
+| `is_group_visible_in_menu($name)` | bool | Navbar visibility. |
+| `is_group_visible_in_submenu($name)` | bool | Sidemenu visibility. |
 
 ### 10.5 `includes/routes.php`
 
@@ -565,14 +605,49 @@ Used by OTP setup. No CDN, no GD, no Composer.
 
 Internal `qr_*` helpers implement ECC, masks and drawing. Application code should call the three functions above (or `otp_qr_html()`).
 
+### 10.7 `includes/engine.php`
+
+Loaded by modules that need the shared engine tables.
+
+| Function | Returns | Role |
+|---|---|---|
+| `of_engine_ensure()` | void | Create/upgrade the engine tables (idempotent). |
+| `of_user_can($permission, $user = null)` | bool | Permission from level, CSV column or profile. |
+| `of_localized($row, $enKey = 'name_en', $arKey = 'name_ar')` | string | Current-language value of a row. |
+| `of_status_label($status)` | string | Human label for a status key. |
+| `of_db_column_exists($table, $column)` | bool | Column exists? |
+| `of_db_add_column($table, $column, $definition)` | void | Add a column when missing. |
+| `of_departments_schema_ensure()` | void | Upgrade the departments table. |
+
+### 10.8 `includes/export.php` and `includes/import.php`
+
+| Function | Returns | Role |
+|---|---|---|
+| `of_export_formats()` | array | `csv`, `xlsx`, `docx`, `pdf`. |
+| `of_export_send($format, $basename, $columns, $rows, $title)` | never | Download and stop. |
+| `of_export_build($format, $columns, $rows, $title)` | string | File contents as a string. |
+| `of_import_formats()` | array | Supported import formats. |
+| `of_import_read($path, $ext = null)` | array | Rows of a CSV/XLSX/DOCX file. |
+| `of_import_map($rows, $columns)` | array | Map a header row onto allowed columns. |
+
+### 10.9 `includes/notifications.php`
+
+| Function | Returns | Role |
+|---|---|---|
+| `notify_user($userId, $type, $title, $message, $data = [])` | int | Queue an in-app notification. |
+| `notify_inbox($userId, $limit = 20)` | array | Latest notifications for a user. |
+| `notify_unread_count($userId)` | int | Unread notifications. |
+| `notify_mark_read($id, $userId)` / `notify_mark_all_read($userId)` | int | Mark as read. |
+| `notify_process_queue($limit = 100)` | int | Deliver queued notifications (cron). |
+
 ---
 
 ## 11. Authentication, roles and OTP
 
 1. Guest hits any module → redirected to the landing page (`app_session_get('landing_page')`, default `login`).
 2. Login checks `username` + `decrypt_password(password_hash)`.
-3. **user** → `otp_finish_login()` → home.
-4. **admin / superadmin** → OTP module. First time: QR + secret. Later: 6-digit code.
+3. If `otp_required_for($user)` → OTP module (first time: QR + secret, later: 6-digit code); otherwise → home.
+4. OTP is required when the account has it enabled. Privileged accounts (superadmin/admin) are only forced when `OPENFRAME_OTP_POLICY` is `admins_required` (default `optional`).
 5. Superadmin can reset any user's OTP from **Users** (clears `otp_secret` and `otp_enabled`).
 
 Session keys after a full login: `user_id`, `user_level`, `user_name`, `otp_verified`.
@@ -604,9 +679,11 @@ Add a language by creating `lang/xx.php` with the same keys as `en.php`.
 - Call `csrf_check()` on every POST that changes data.
 - Use placeholders (`?`) for SQL values.
 - Pass table/column names through `db_table()` / `db_ident()`, never from request input.
-- Keep `ENCRYPTION_KEY` and `DB_PASS` out of public repositories.
-- Change default user passwords after import.
-- `require_framework()` at the top of every module `index.php`.
+- Keep `DB_PASS` and `ENCRYPTION_KEY` in `includes/config.local.php`; never in the repository or a published package.
+- Passwords are stored with `password_hash()`; legacy values upgrade automatically on login.
+- Change default user passwords after import (the app warns when the default is still in use).
+- `require_framework()` at the top of every module `index.php`, and the `defined('OPENFRAME')` guard in every action file.
+- `.htaccess` disables directory listings and blocks `.sql` dumps, `docs/`, `includes/` and `lang/` from direct download.
 - OTP QR codes are generated locally — no Google Charts / qrserver / Composer / GD.
 
 ---

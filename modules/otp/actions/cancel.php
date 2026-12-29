@@ -1,4 +1,9 @@
 <?php
+if (!defined('OPENFRAME')) {
+    http_response_code(403);
+    exit('Direct access is not allowed.');
+}
+
 /**
  * OpenFrame — Module: OTP / Action: cancel
  * Cancel OTP setup and return to login.

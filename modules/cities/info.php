@@ -15,6 +15,7 @@ return [
     'version'        => '1.0.0',
     'icon'           => 'bi-building',
     'enabled'        => true,
+    'system'         => false,
     'order'          => 56,
     'group_en'       => 'System Configuration',
     'group_ar'       => 'إعدادات النظام',

@@ -1,0 +1,22 @@
+# OpenFrame Lite - Apache hardening
+# ---------------------------------
+# No directory listings (otherwise includes/, docs/ and assets/ are browsable).
+Options -Indexes
+
+# Never serve database dumps, documentation sources, logs or backups.
+<FilesMatch "\.(sql|md|log|bak|original|ini|cmd|lock|env)$">
+    Require all denied
+</FilesMatch>
+
+# Framework internals and docs are included from PHP, never requested directly.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(includes|docs|lang)/ - [F,L]
+</IfModule>
+
+# Basic response headers (also sent by includes/header.php for dynamic pages).
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

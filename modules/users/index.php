@@ -118,13 +118,13 @@ if ($editUser && !empty($editUser['permissions'])) {
                             </div>
                             <div class="col-md-6 mb-3">
                                 <label class="form-label"><?php echo e(lang('app.password', 'Password')); ?></label>
-                                <input class="form-control" name="password" type="password" placeholder="<?php echo e(lang('common.actions', 'Leave blank to keep current')); ?>">
-                                <div class="form-text"><?php echo e(lang('common.actions', 'Leave blank to keep current password')); ?></div>
+                                <input class="form-control" name="password" type="password" placeholder="<?php echo e(lang('users.password_placeholder', 'Leave blank to keep current')); ?>">
+                                <div class="form-text"><?php echo e(lang('users.password_placeholder', 'Leave blank to keep current password')); ?></div>
                             </div>
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label" for="userPermissions"><?php echo e(lang('common.actions', 'Permissions')); ?></label>
+                            <label class="form-label" for="userPermissions"><?php echo e(lang('common.permissions', 'Permissions')); ?></label>
                             <select id="userPermissions" class="form-select select2-multi" name="permissions[]" multiple="multiple" data-placeholder="<?php echo e(lang('common.select_options', 'Select options')); ?>">
                                 <option value=""></option>
                                 <?php foreach ($allPermissions as $permKey => $permLabel): ?>
@@ -205,7 +205,7 @@ if ($editUser && !empty($editUser['permissions'])) {
 
                         <div class="d-grid gap-2 d-md-flex justify-content-md-end">
                             <a href="<?php echo e(url('index.php?module=users')); ?>" class="btn btn-outline-secondary"><?php echo e(lang('common.cancel', 'Cancel')); ?></a>
-                            <button class="btn btn-primary" type="submit"><?php echo e(lang('common.save', 'Create User')); ?></button>
+                            <button class="btn btn-primary" type="submit"><?php echo e(lang('users.create_user', 'Create User')); ?></button>
                         </div>
                     </form>
                 <?php endif; ?>
@@ -268,7 +268,8 @@ if ($editUser && !empty($editUser['permissions'])) {
                                                     </button>
                                                 </form>
                                             <?php endif; ?>
-                                            <?php if ($user['id'] != current_user()['id']): ?>
+                                            <?php if ($user['id'] != current_user()['id']
+                                                && (current_user()['level'] === 'superadmin' || $user['level'] !== 'superadmin')): ?>
                                                 <a class="btn btn-sm btn-outline-primary" href="<?php echo e(url('index.php?module=users&edit=' . (int) $user['id'])); ?>" title="<?php echo e(lang('common.edit', 'Edit')); ?>">
                                                     <i class="bi bi-pencil"></i>
                                                 </a>

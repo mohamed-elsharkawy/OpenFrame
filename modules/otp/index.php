@@ -1,7 +1,8 @@
 <?php
 /**
  * OpenFrame — Module: OTP (view)
- * TOTP setup (QR) and verification for superadmin / admin only.
+ * TOTP setup (QR) and verification for superadmin / admin, and for any
+ * account that enabled two-factor authentication.
  * Action handling is delegated to modules/otp/actions/.
  */
 
@@ -29,7 +30,8 @@ if (!$user) {
     redirect(url('index.php?module=login'));
 }
 
-if (!otp_is_privileged($user)) {
+// Defensive: a pending user must actually require OTP (privileged or opted in).
+if (!otp_required_for($user)) {
     otp_finish_login($user);
     flash('success', lang('msg.welcome_back', 'Welcome back.'));
     redirect(url('index.php?module=home'));
@@ -40,7 +42,7 @@ $error = '';
 
 if ($needsSetup) {
     if (empty(app_session_get('otp_setup_secret'))) {
-        app_session_set('otp_setup_secret', otp_generate_secret(16));
+        app_session_set('otp_setup_secret', otp_generate_secret());
     }
     $secret = app_session_get('otp_setup_secret');
 } else {

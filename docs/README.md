@@ -1,16 +1,23 @@
-# OpenFrame documentation
+# OpenFrame Lite documentation
 
 | File | Audience | Contents |
 |---|---|---|
-| [../README.md](../README.md) | Everyone | GitHub landing page: install, modules, actions, function index |
-| [DEVELOPER.md](DEVELOPER.md) | Developers | Full function reference (CRUD, helpers, routing, OTP, QR) with examples |
-| [OpenFrame-User-Guide.md](OpenFrame-User-Guide.md) | Beginners | Tutorial walkthrough (install, first module, CRUD, exports) |
-| [examples/notes_crud](examples/notes_crud) | Developers | Copy this folder into `modules/` for a working CRUD screen |
+| [../README.md](../README.md) | Everyone | Overview: install, structure, modules, actions, function index |
+| [../INSTALL.md](../INSTALL.md) | Administrators | Installing OpenFrame Lite manually or from a package |
+| [USER-MANUAL.md](USER-MANUAL.md) | Users & admins | Every bundled module explained (users, countries, cities, App Modules, Permissions, Departments, Settings, Export, Landing) |
+| [MODULE-DEVELOPMENT.md](MODULE-DEVELOPMENT.md) | Developers | Step-by-step: build a module, add tables, actions, CRUD, permissions, bilingual labels, examples |
+| [DEVELOPER.md](DEVELOPER.md) | Developers | Full function reference (CRUD, helpers, routing, OTP, QR, export/import, permissions) |
+| [OpenFrame-User-Guide.md](OpenFrame-User-Guide.md) | Beginners | Long tutorial walkthrough (install, first module, CRUD, exports) |
+| [examples/notes](examples/notes) | Developers | Copy this folder into `modules/` for a working CRUD screen |
+| [../CHANGELOG.md](../CHANGELOG.md) | Everyone | Version history and notable changes |
 
 ## Start here
 
-1. Import `schema.sql` and set database credentials in `includes/config.php`.
-2. Sign in (`superadmin` / `admin` / `user`, password `password`).
-3. Create a module: folder + `info.php` + `index.php` — see [README §7](../README.md#7-create-a-new-module).
-4. Add POST actions with `input('action')` — see [README §8](../README.md#8-create-an-action-inside-a-module).
+1. Install: copy the files into your web root, import `schema.sql`, set the
+   database credentials in `includes/config.local.php` (or
+   `includes/config.php`). See [INSTALL.md](../INSTALL.md).
+2. Sign in with an account in `opf_users` (default: `superadmin` / `password`).
+3. Read the [User Manual](USER-MANUAL.md) to learn the screens.
+4. Build your first module with [MODULE-DEVELOPMENT.md](MODULE-DEVELOPMENT.md):
+   folder + `info.php` + `index.php`.
 5. Look up any function in [DEVELOPER.md](DEVELOPER.md).

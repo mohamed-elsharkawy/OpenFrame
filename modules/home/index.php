@@ -3,7 +3,8 @@
  * OpenFrame — Module: Home (view)
  * Receives:
  *   $module  -> properties of the current module (from its info.php)
- *   $modulesNav / $activeSlug / $appName / ... from header.php
+ *   $modulesNav / $appName / ... from header.php
+ *   The active slug is read via current_module().
  */
 
 require_framework();
@@ -20,8 +21,16 @@ $allModules = get_modules();
             </h1>
             <p class="lead text-muted mb-4">
                 <?php echo e(lang('home.subtitle', 'A lightweight PHP framework built with plain PHP and Bootstrap 5.3.')); ?>
-                <?php echo e(lang('common.modules', 'Modules')); ?> are discovered automatically: drop a folder into <code>modules/</code>,
-                add an <code>info.php</code> file, and it appears in the routes and navbar.
+                <?php
+                // Escape the translated text, then inject the trusted <code> markup.
+                echo strtr(
+                    e(lang(
+                        'home.modules_auto',
+                        'Modules are discovered automatically: drop a folder into {modules}, add an {info} file, and it appears in the routes and navbar.'
+                    )),
+                    array('{modules}' => '<code>modules/</code>', '{info}' => '<code>info.php</code>')
+                );
+                ?>
             </p>
             <div class="d-flex flex-wrap gap-2">
                 <a href="<?php echo e(url('index.php?module=home')); ?>" class="btn btn-primary btn-lg">
@@ -68,7 +77,7 @@ $allModules = get_modules();
 <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3 mb-4">
     <?php foreach ($allModules as $slug => $mod): ?>
         <div class="col">
-            <div class="card h-100 shadow-sm<?php echo $slug === $activeSlug ? ' border-primary' : ''; ?>">
+            <div class="card h-100 shadow-sm<?php echo $slug === current_module() ? ' border-primary' : ''; ?>">
                 <div class="card-body">
                     <div class="d-flex align-items-center mb-2">
                         <span class="badge text-bg-light me-2 fs-6">

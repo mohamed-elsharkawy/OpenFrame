@@ -11,6 +11,14 @@
  */
 
 if (session_status() === PHP_SESSION_NONE) {
+    /* Harden the session cookie before it is sent. */
+    $isHttps = !empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off';
+    ini_set('session.cookie_httponly', '1');
+    ini_set('session.cookie_samesite', 'Lax');
+    ini_set('session.use_strict_mode', '1');
+    if ($isHttps) {
+        ini_set('session.cookie_secure', '1');
+    }
     session_start();
 }
 
@@ -41,6 +49,13 @@ $appUrl = ($scriptDir === '/' || $scriptDir === '.' || $scriptDir === '')
  * Never read or write top-level $_SESSION keys directly — use the
  * app_session_* helpers below.
  * ------------------------------------------------------------------ */
+
+/* Optional local overrides, written by the installer or by hand:
+   DB credentials, ENCRYPTION_KEY, APP_NAME, ... */
+if (is_file(__DIR__ . '/config.local.php')) {
+    require __DIR__ . '/config.local.php';
+}
+
 if (!defined('OPENFRAME_APP_KEY')) {
     define('OPENFRAME_APP_KEY', $appUrl !== '' ? $appUrl : 'root');
 }
@@ -56,13 +71,15 @@ if (!defined('DB_PORT')) {
     define('DB_PORT', 3306);
 }
 if (!defined('DB_NAME')) {
-    define('DB_NAME', 'openframe');
+    define('DB_NAME', 'openframe_lite');
 }
 if (!defined('DB_USER')) {
     define('DB_USER', 'root');
 }
+/* Secrets (DB password, encryption key) belong in config.local.php,
+   which is not part of the distributed package. */
 if (!defined('DB_PASS')) {
-    define('DB_PASS', 'AdminNewp@ss01');
+    define('DB_PASS', '');
 }
 if (!defined('DB_CHARSET')) {
     define('DB_CHARSET', 'utf8mb4');
@@ -71,10 +88,11 @@ if (!defined('DB_PREFIX')) {
     define('DB_PREFIX', 'opf_');
 }
 
-/* Encryption key for reversible password encryption (AES-256-CBC).
-   Change this to a random 32-character string in production. */
+/* Legacy encryption key for old reversible password values (AES-256-CBC).
+   Only needed until every account has logged in once and been upgraded
+   to password_hash(). Keep it in config.local.php, never in the source. */
 if (!defined('ENCRYPTION_KEY')) {
-    define('ENCRYPTION_KEY', 'OpenFrameEncKey2026!@#$');
+    define('ENCRYPTION_KEY', '');
 }
 
 /* Application logo configuration */
@@ -90,10 +108,10 @@ if (!defined('APP_LOGO_MAX_HEIGHT')) {
 
 /* Application name and version constants */
 if (!defined('APP_NAME')) {
-    define('APP_NAME', 'OpenFrame');
+    define('APP_NAME', 'OpenFrame Lite');
 }
 if (!defined('APP_VERSION')) {
-    define('APP_VERSION', '1.9.0');
+    define('APP_VERSION', '2.1.1');
 }
 
 /* ------------------------------------------------------------------
@@ -152,6 +170,9 @@ foreach ($settings as $key => $value) {
 $sessionSettings['apppath'] = $appPath;
 $sessionSettings['appurl']  = $appUrl;
 $sessionSettings['applogo'] = APP_LOGO_PATH;
+/* The name and logo are system settings (config.local.php / System Settings
+   module), so refresh them too instead of keeping a stale session copy. */
+$sessionSettings['appname'] = APP_NAME;
 
 app_session_set('openframe', $sessionSettings);
 
@@ -164,6 +185,12 @@ if (!app_session_has('module_selector')) {
    Set to a module slug (e.g. 'login', 'home') or false to disable redirection. */
 if (!app_session_has('landing_page')) {
     app_session_set('landing_page', 'login');
+}
+
+/* System setting: visitors go to the landing page or straight to login.
+   Defined in config.local.php by the System Settings / Landing Page modules. */
+if (defined('OPENFRAME_LANDING_PAGE')) {
+    app_session_set('landing_page', OPENFRAME_LANDING_PAGE === 'landing' ? 'landing' : 'login');
 }
 
 /* DevTools protection — when set to 1, DevTools access is disabled for users.
@@ -187,6 +214,22 @@ if (!defined('OPENFRAME_URL')) {
    Override by defining OPENFRAME_DEFAULT_LANG before this file loads. */
 if (!defined('OPENFRAME_DEFAULT_LANG')) {
     define('OPENFRAME_DEFAULT_LANG', 'ar');
+}
+
+/* Development mode: show PHP errors on screen. Keep it off in production
+   (enable it in config.local.php when debugging). */
+if (!defined('OPENFRAME_DEBUG')) {
+    define('OPENFRAME_DEBUG', false);
+}
+
+/* Two-factor (OTP) policy:
+   - 'optional'        : OTP is only asked when the account enabled it
+                         (users can enable/disable it from their profile)
+   - 'admins_required' : superadmin/admin must always verify OTP,
+                         even when they disabled it
+   Override in includes/config.local.php before going live. */
+if (!defined('OPENFRAME_OTP_POLICY')) {
+    define('OPENFRAME_OTP_POLICY', 'optional');
 }
 
 /* ------------------------------------------------------------------

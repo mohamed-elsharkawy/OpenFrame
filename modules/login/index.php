@@ -14,12 +14,13 @@ if ($action !== '' && is_file(__DIR__ . '/actions/' . $action . '.php')) {
     exit;
 }
 
-// If already logged in, redirect to landing page
+// If already logged in, redirect away from the sign-in form
 if (current_user()) {
     $landing = app_session_get('landing_page', 'login');
-    if ($landing !== 'login') {
-        redirect(url('index.php?module=' . $landing));
+    if ($landing === 'login' || $landing === 'landing') {
+        $landing = 'home';
     }
+    redirect(url('index.php?module=' . $landing));
 }
 
 $error = '';

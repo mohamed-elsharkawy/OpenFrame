@@ -72,6 +72,11 @@ function csrf_check()
 {
     $sent = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
 
+    // AJAX/JSON requests send the token as a header instead.
+    if ($sent === '' && isset($_SERVER['HTTP_X_CSRF_TOKEN'])) {
+        $sent = (string) $_SERVER['HTTP_X_CSRF_TOKEN'];
+    }
+
     if ($sent === '' || !hash_equals(csrf_token(), $sent)) {
         abort(403, 'Invalid or expired form token. Go back, reload the page and try again.');
     }
@@ -178,6 +183,161 @@ function is_ajax()
 }
 
 /**
+ * JSON encoded for embedding inside a <script> block.
+ *
+ * Unlike e(json_encode(...)), HTML entities are never produced - quotes,
+ * tags and ampersands are hex-escaped so the value is JS-safe and XSS-safe.
+ *
+ *   const rows = <?php echo js_json($rows); ?>;
+ *
+ * @param mixed $data
+ * @return string
+ */
+function js_json($data)
+{
+    return json_encode(
+        $data,
+        JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE
+    );
+}
+
+/**
+ * Derive a 3-letter department code from its English name.
+ *
+ *   "Finance"              -> "FIN"
+ *   "Human Resources"      -> "HUR"
+ *   "Project Management"   -> "PMT" (initials first, then padding)
+ *
+ * @param string $name
+ * @return string  3 uppercase alphanumeric characters
+ */
+function of_department_code($name)
+{
+    $name = trim((string) $name);
+    $words = preg_split('/[^A-Za-z0-9]+/', $name, -1, PREG_SPLIT_NO_EMPTY);
+    $code = '';
+
+    if ($words) {
+        foreach ($words as $word) {
+            $code .= strtoupper($word[0]);
+            if (strlen($code) >= 3) {
+                break;
+            }
+        }
+
+        // Pad from the first word when there are too few initials.
+        $first = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $words[0]));
+        for ($i = 1; strlen($code) < 3 && $i < strlen($first); $i++) {
+            $code .= $first[$i];
+        }
+    }
+
+    $code = substr(preg_replace('/[^A-Z0-9]/', '', strtoupper($code)), 0, 3);
+
+    return str_pad($code, 3, 'X');
+}
+
+/**
+ * All persisted settings (key => value), cached for the request.
+ *
+ * Stored in the `settings` table, mirrored into includes/config.local.php
+ * for values that must be known before the database connects.
+ *
+ * @return array<string,string>
+ */
+function of_settings_all()
+{
+    static $cache = null;
+
+    if ($cache !== null) {
+        return $cache;
+    }
+
+    $cache = array();
+    if (function_exists('db_table') && db_table_exists('settings')) {
+        foreach (db_rows('SELECT setting_key, setting_value FROM ' . db_table('settings')) as $row) {
+            $cache[$row['setting_key']] = $row['setting_value'];
+        }
+    }
+
+    return $cache;
+}
+
+/**
+ * One persisted setting with a default.
+ *
+ *   of_setting('landing_mode', 'login');
+ *
+ * @param string $key
+ * @param mixed  $default
+ * @return mixed
+ */
+function of_setting($key, $default = null)
+{
+    $all = of_settings_all();
+
+    return (array_key_exists($key, $all) && $all[$key] !== null) ? $all[$key] : $default;
+}
+
+/**
+ * Create or update a persisted setting.
+ *
+ * @param string $key
+ * @param string $value
+ * @return void
+ */
+function of_setting_set($key, $value)
+{
+    $existing = db_row('SELECT setting_key FROM ' . db_table('settings') . ' WHERE setting_key = ?', array($key));
+    if ($existing) {
+        db_update('settings', array('setting_value' => $value, 'updated_at' => now()), 'setting_key = ?', array($key));
+    } else {
+        db_insert('settings', array('setting_key' => $key, 'setting_value' => $value, 'updated_at' => now()));
+    }
+}
+
+/**
+ * Update includes/config.local.php with define() values, keeping the
+ * existing entries. Used by the installer and the System Settings module.
+ *
+ *   of_local_config_update(array('APP_NAME' => 'My App'));
+ *
+ * @param array<string,mixed> $values
+ * @return bool
+ */
+function of_local_config_update(array $values)
+{
+    $base = defined('OPENFRAME_PATH') ? OPENFRAME_PATH : dirname(__DIR__);
+    $file = $base . '/includes/config.local.php';
+
+    $existing = array();
+    if (is_file($file)) {
+        $content = file_get_contents($file);
+        if ($content !== false && preg_match_all("/define\\('([A-Z0-9_]+)',\\s*(.+?)\\);/s", $content, $m, PREG_SET_ORDER)) {
+            foreach ($m as $set) {
+                $existing[$set[1]] = trim($set[2]);
+            }
+        }
+    }
+
+    foreach ($values as $key => $value) {
+        $existing[$key] = var_export($value, true);
+    }
+
+    $out = "<?php\n"
+        . "/**\n"
+        . " * OpenFrame Lite - local configuration.\n"
+        . " * Managed by the installer and the System Settings module.\n"
+        . " */\n\n";
+
+    foreach ($existing as $key => $literal) {
+        $out .= "define('" . $key . "', " . $literal . ");\n";
+    }
+
+    return file_put_contents($file, $out) !== false;
+}
+
+/**
  * Send a JSON response and stop.
  *
  *   json_response(array('ok' => true));
@@ -187,6 +347,12 @@ function is_ajax()
  */
 function json_response($data, $status = 200)
 {
+    // The front controller buffers output and prints the layout before the
+    // module runs: drop all of it so the body is pure JSON.
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+
     if (!headers_sent()) {
         http_response_code($status);
         header('Content-Type: application/json; charset=utf-8');
@@ -258,6 +424,40 @@ function get_available_languages()
 }
 
 /**
+ * Current interface language code (e.g. 'en', 'ar').
+ *
+ * @return string
+ */
+function html_lang()
+{
+    if (function_exists('app_session_get')) {
+        return (string) app_session_get('lang', defined('OPENFRAME_DEFAULT_LANG') ? OPENFRAME_DEFAULT_LANG : 'en');
+    }
+
+    return defined('OPENFRAME_DEFAULT_LANG') ? OPENFRAME_DEFAULT_LANG : 'en';
+}
+
+/**
+ * TRUE when the current interface language is written right-to-left.
+ *
+ * @return bool
+ */
+function is_rtl()
+{
+    return in_array(html_lang(), array('ar', 'he', 'fa', 'ur'), true);
+}
+
+/**
+ * Text direction of the current interface language: 'rtl' or 'ltr'.
+ *
+ * @return string
+ */
+function html_dir()
+{
+    return is_rtl() ? 'rtl' : 'ltr';
+}
+
+/**
  * Load the language translations for the current request.
  *
  * The language is taken from ?lang= if provided, otherwise from the session,
@@ -268,11 +468,7 @@ function get_available_languages()
  */
 function load_lang()
 {
-    static $lang = null;
-
-    if ($lang !== null) {
-        return $lang;
-    }
+    static $cache = array();
 
     if (session_status() === PHP_SESSION_NONE) {
         session_start();
@@ -288,6 +484,10 @@ function load_lang()
 
     app_session_set('lang', $langCode);
 
+    if (isset($cache[$langCode])) {
+        return $cache[$langCode];
+    }
+
     $langFile = defined('OPENFRAME_PATH')
         ? OPENFRAME_PATH . '/lang/' . $langCode . '.php'
         : __DIR__ . '/../lang/' . $langCode . '.php';
@@ -297,6 +497,8 @@ function load_lang()
     } else {
         $lang = array();
     }
+
+    $cache[$langCode] = $lang;
 
     return $lang;
 }
@@ -336,6 +538,22 @@ function lang($key, $default = '', array $params = array())
 function now()
 {
     return date('Y-m-d H:i:s');
+}
+
+/**
+ * Random RFC 4122 version 4 GUID/UUID.
+ *
+ * Used by computed GUID fields in generated modules.
+ *
+ * @return string  e.g. 6f1c2b3a-9d4e-4f5a-8b7c-1d2e3f4a5b6c
+ */
+function of_guid()
+{
+    $data = random_bytes(16);
+    $data[6] = chr((ord($data[6]) & 0x0f) | 0x40); // version 4
+    $data[8] = chr((ord($data[8]) & 0x3f) | 0x80); // variant RFC 4122
+
+    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
 }
 
 /**
@@ -508,6 +726,103 @@ function require_any_level(array $levels)
 }
 
 /**
+ * Department ids a user belongs to (cached per request).
+ *
+ * @param array $user
+ * @return array<int>
+ */
+function user_department_ids($user)
+{
+    static $cache = array();
+
+    $uid = (int) ($user['id'] ?? 0);
+    if ($uid <= 0) {
+        return array();
+    }
+    if (isset($cache[$uid])) {
+        return $cache[$uid];
+    }
+
+    $ids = array();
+    if (function_exists('db_table') && db_table_exists('department_members')) {
+        foreach (db_rows('SELECT department_id FROM ' . db_table('department_members') . ' WHERE user_id = ?', array($uid)) as $row) {
+            $ids[] = (int) $row['department_id'];
+        }
+    }
+
+    return $cache[$uid] = $ids;
+}
+
+/**
+ * Permissions granted to a user through permission profiles, either
+ * assigned directly or through the departments they belong to.
+ *
+ * @param array $user
+ * @return array{permissions:array<string,bool>,modules:array<string,array{view:bool,edit:bool}>}
+ */
+function user_profile_grants($user)
+{
+    static $cache = array();
+
+    $uid = (int) ($user['id'] ?? 0);
+    $empty = array('permissions' => array(), 'modules' => array());
+    if ($uid <= 0) {
+        return $empty;
+    }
+    if (isset($cache[$uid])) {
+        return $cache[$uid];
+    }
+
+    $grants = $empty;
+
+    if (!function_exists('db_table') || !db_table_exists('permission_profiles') || !db_table_exists('permission_assignments')) {
+        return $cache[$uid] = $grants;
+    }
+
+    $clauses = array('(a.assignee_type = ? AND a.assignee_id = ?)');
+    $params  = array('user', $uid);
+
+    $deptIds = user_department_ids($user);
+    if ($deptIds) {
+        $clauses[] = '(a.assignee_type = ? AND a.assignee_id IN (' . implode(',', array_fill(0, count($deptIds), '?')) . '))';
+        $params[] = 'department';
+        foreach ($deptIds as $deptId) {
+            $params[] = $deptId;
+        }
+    }
+
+    $rows = db_rows(
+        'SELECT p.permissions, p.module_permissions FROM ' . db_table('permission_profiles') . ' p
+         JOIN ' . db_table('permission_assignments') . ' a ON a.profile_id = p.id
+         WHERE p.is_active = 1 AND (' . implode(' OR ', $clauses) . ')',
+        $params
+    );
+
+    foreach ($rows as $row) {
+        $perms = json_decode((string) $row['permissions'], true);
+        foreach ((array) $perms as $perm) {
+            if (is_string($perm) && $perm !== '') {
+                $grants['permissions'][$perm] = true;
+            }
+        }
+
+        $mods = json_decode((string) $row['module_permissions'], true);
+        foreach ((array) $mods as $modSlug => $flags) {
+            if (!isset($grants['modules'][$modSlug])) {
+                $grants['modules'][$modSlug] = array('view' => false, 'edit' => false);
+            }
+            foreach (array('view', 'edit') as $flag) {
+                if (!empty($flags[$flag])) {
+                    $grants['modules'][$modSlug][$flag] = true;
+                }
+            }
+        }
+    }
+
+    return $cache[$uid] = $grants;
+}
+
+/**
  * Check whether the current user can view a module.
  * Checks the opf_module_permissions table if it exists; otherwise
  * falls back to the module's enabled flag.
@@ -539,6 +854,12 @@ function module_user_can_view($slug)
         }
     }
 
+    // Permission profiles (directly or through departments)
+    $grants = user_profile_grants($user);
+    if (isset($grants['modules'][$slug])) {
+        return !empty($grants['modules'][$slug]['view']);
+    }
+
     // Fall back to module enabled flag
     $mod = get_module($slug);
     return $mod !== null && !empty($mod['enabled']);
@@ -562,20 +883,29 @@ function module_user_can_edit($slug)
         return true;
     }
 
-    // Admins can edit non-system modules they have can_edit for
-    if ($user['level'] === 'admin') {
-        if (function_exists('db_table') && db_table_exists('module_permissions')) {
-            $perm = db_row(
-                'SELECT can_edit FROM ' . db_table('module_permissions') .
-                ' WHERE user_id = ? AND module_slug = ? LIMIT 1',
-                [(int) $user['id'], $slug]
-            );
-            if ($perm !== null) {
-                return !empty($perm['can_edit']);
-            }
+    // Explicit per-user row wins
+    if (function_exists('db_table') && db_table_exists('module_permissions')) {
+        $perm = db_row(
+            'SELECT can_edit FROM ' . db_table('module_permissions') .
+            ' WHERE user_id = ? AND module_slug = ? LIMIT 1',
+            [(int) $user['id'], $slug]
+        );
+        if ($perm !== null) {
+            return !empty($perm['can_edit']);
         }
+    }
+
+    // Permission profiles (directly or through departments)
+    $grants = user_profile_grants($user);
+    if (isset($grants['modules'][$slug])) {
+        return !empty($grants['modules'][$slug]['edit']);
+    }
+
+    // Admins can edit enabled modules by default (explicit rows/profiles above
+    // can still deny a specific module).
+    if ($user['level'] === 'admin') {
         $mod = get_module($slug);
-        return $mod !== null && !empty($mod['enabled']) && empty($mod['system']);
+        return $mod !== null && !empty($mod['enabled']);
     }
 
     return false;
@@ -604,6 +934,87 @@ function logout_user()
 }
 
 /* ------------------------------------------------------------------
+ * Login throttling
+ * Counters live in the system temp directory, keyed by username + IP,
+ * so they survive session resets.
+ * ------------------------------------------------------------------ */
+
+/**
+ * Path of the throttle state file for a username + client IP.
+ *
+ * @param string $username
+ * @return string
+ */
+function login_throttle_file($username)
+{
+    $key = strtolower(trim((string) $username)) . '|' . ($_SERVER['REMOTE_ADDR'] ?? 'cli');
+
+    return rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'openframe_login_' . hash('sha256', $key) . '.json';
+}
+
+/**
+ * Seconds the caller must wait before another attempt (0 = allowed).
+ *
+ * @param string $username
+ * @param int    $maxAttempts
+ * @param int    $window
+ * @return int
+ */
+function login_throttle_remaining($username, $maxAttempts = 5, $window = 900)
+{
+    $file = login_throttle_file($username);
+    if (!is_file($file)) {
+        return 0;
+    }
+    $data = json_decode((string) @file_get_contents($file), true);
+    if (!is_array($data) || empty($data['count']) || empty($data['first'])) {
+        return 0;
+    }
+    $elapsed = time() - (int) $data['first'];
+    if ($elapsed >= $window) {
+        @unlink($file);
+        return 0;
+    }
+    if ((int) $data['count'] < $maxAttempts) {
+        return 0;
+    }
+
+    return max(1, $window - $elapsed);
+}
+
+/**
+ * Record a failed login attempt.
+ *
+ * @param string $username
+ * @param int    $window
+ * @return void
+ */
+function login_throttle_fail($username, $window = 900)
+{
+    $file = login_throttle_file($username);
+    $data = array('count' => 0, 'first' => time());
+    if (is_file($file)) {
+        $existing = json_decode((string) @file_get_contents($file), true);
+        if (is_array($existing) && !empty($existing['first']) && (time() - (int) $existing['first']) < $window) {
+            $data = $existing;
+        }
+    }
+    $data['count'] = (int) $data['count'] + 1;
+    @file_put_contents($file, json_encode($data), LOCK_EX);
+}
+
+/**
+ * Clear the counter after a successful login.
+ *
+ * @param string $username
+ * @return void
+ */
+function login_throttle_clear($username)
+{
+    @unlink(login_throttle_file($username));
+}
+
+/* ------------------------------------------------------------------
  * TOTP (Time-based One-Time Password) helpers
  * Implemented with hash_hmac (SHA-1) - no openssl required.
  * ------------------------------------------------------------------ */
@@ -611,10 +1022,10 @@ function logout_user()
 /**
  * Generate a random TOTP secret key (base32 encoded).
  *
- * @param int $length Length of the secret in bytes (default 16 = 128 bits)
+ * @param int $length Number of base32 characters (default 32 = 160 bits)
  * @return string Base32-encoded secret key
  */
-function otp_generate_secret($length = 16)
+function otp_generate_secret($length = 32)
 {
     $chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
     $secret = '';
@@ -702,7 +1113,7 @@ function otp_verify($secret, $code, $window = 1)
     $code = (string) $code;
 
     for ($i = -$window; $i <= $window; $i++) {
-        if (otp_generate_code($secret, $now + $i) === $code) {
+        if (hash_equals(otp_generate_code($secret, $now + $i), (string) $code)) {
             return true;
         }
     }
@@ -738,6 +1149,31 @@ function otp_provisioning_uri($secret, $username, $issuer = 'OpenFrame')
 function otp_is_privileged($user)
 {
     return is_array($user) && in_array($user['level'] ?? '', array('superadmin', 'admin'), true);
+}
+
+/**
+ * TRUE when the user must complete TOTP at sign-in.
+ *
+ * - Any account that enabled two-factor authentication is challenged.
+ * - Privileged roles (superadmin/admin) are only forced when the
+ *   OPENFRAME_OTP_POLICY setting is 'admins_required'.
+ *
+ * @param array|null $user
+ * @return bool
+ */
+function otp_required_for($user)
+{
+    if (!is_array($user)) {
+        return false;
+    }
+
+    if (!empty($user['otp_enabled'])) {
+        return true;
+    }
+
+    $policy = defined('OPENFRAME_OTP_POLICY') ? OPENFRAME_OTP_POLICY : 'optional';
+
+    return $policy === 'admins_required' && otp_is_privileged($user);
 }
 
 /**
@@ -827,4 +1263,60 @@ function decrypt_password($encrypted)
     $cipher  = substr($data, $ivLen);
 
     return openssl_decrypt($cipher, $method, $key, OPENSSL_RAW_DATA, $iv);
+}
+
+/* ------------------------------------------------------------------
+ * Password hashing
+ *
+ * New passwords are stored with password_hash() (one-way). Legacy
+ * AES-encrypted values are still accepted once and upgraded on login.
+ * ------------------------------------------------------------------ */
+
+/**
+ * Hash a password for storage.
+ *
+ * @param string $plain
+ * @return string
+ */
+function password_store($plain)
+{
+    return password_hash((string) $plain, PASSWORD_DEFAULT);
+}
+
+/**
+ * TRUE when a stored value is a legacy reversible (AES) value.
+ *
+ * @param string $stored
+ * @return bool
+ */
+function password_needs_upgrade($stored)
+{
+    return !preg_match('/^\$(2[aby]|argon2)/', (string) $stored);
+}
+
+/**
+ * Verify a password against a stored hash.
+ *
+ * Accepts modern one-way hashes and legacy AES values so accounts keep
+ * working after the upgrade. Call password_needs_upgrade() and re-save
+ * with password_store() on success to migrate the account.
+ *
+ * @param string $plain
+ * @param string $stored
+ * @return bool
+ */
+function password_check($plain, $stored)
+{
+    $stored = (string) $stored;
+    if ($stored === '') {
+        return false;
+    }
+
+    if (!password_needs_upgrade($stored)) {
+        return password_verify((string) $plain, $stored);
+    }
+
+    $decrypted = decrypt_password($stored);
+
+    return $decrypted !== false && hash_equals($decrypted, (string) $plain);
 }

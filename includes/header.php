@@ -15,6 +15,13 @@ if (!defined('OPENFRAME')) {
     exit('Direct access is not allowed.');
 }
 
+/* Basic security headers (the .htaccess adds them for static files too). */
+if (!headers_sent()) {
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+}
+
 /* ------------------------------------------------------------------
  * Language / RTL
  * ------------------------------------------------------------------ */

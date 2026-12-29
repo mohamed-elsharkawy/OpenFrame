@@ -20,6 +20,54 @@
  */
 
 /**
+ * Upgrade the modules table with the DB-backed settings columns.
+ * Idempotent; one cheap check on already-upgraded installs.
+ *
+ * @return void
+ */
+function modules_schema_ensure()
+{
+    static $done = false;
+
+    if ($done) {
+        return;
+    }
+    $done = true;
+
+    if (!function_exists('db_table') || !db_table_exists('modules')) {
+        return;
+    }
+
+    $columnExists = function ($column) {
+        $row = db_row(
+            'SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+            array(DB_NAME, DB_PREFIX . 'modules', $column)
+        );
+        return $row !== null && (int) $row['cnt'] > 0;
+    };
+
+    // Marker column: when present the upgrade already ran.
+    if ($columnExists('group_name_ar')) {
+        return;
+    }
+
+    $wanted = array(
+        'group_name_ar'  => 'VARCHAR(120) NULL',
+        'menu'           => 'TINYINT(1) NULL',
+        'submenu'        => 'TINYINT(1) NULL',
+        'version'        => 'VARCHAR(20) NULL',
+        'author'         => 'VARCHAR(255) NULL',
+        'description_ar' => 'TEXT NULL',
+    );
+
+    foreach ($wanted as $column => $definition) {
+        if (!$columnExists($column)) {
+            db_exec('ALTER TABLE ' . db_table('modules') . ' ADD COLUMN `' . $column . '` ' . $definition);
+        }
+    }
+}
+
+/**
  * Return all registered modules, sorted by "order" then "name".
  * The result is cached for the current request.
  *
@@ -43,6 +91,9 @@ function get_modules()
     if (!is_dir($baseDir)) {
         return $cache;
     }
+
+    /* DB-backed module settings (also upgrades the modules table). */
+    modules_schema_ensure();
 
     /* Load DB-backed module overrides (enabled/system) if the table exists. */
     $dbOverrides = array();
@@ -85,7 +136,7 @@ function get_modules()
             $info
         );
 
-        // Apply DB overrides for enabled and system (DB wins over info.php)
+        // Apply DB overrides (the database wins over info.php)
         if (isset($dbOverrides[$slug])) {
             $ov = $dbOverrides[$slug];
             if (isset($ov['enabled'])) {
@@ -94,35 +145,46 @@ function get_modules()
             if (isset($ov['system'])) {
                 $module['system'] = !empty($ov['system']);
             }
-            if (isset($ov['name_en'])) {
+            if (!empty($ov['name_en'])) {
                 $module['name_en'] = $ov['name_en'];
             }
-            if (isset($ov['name_ar'])) {
+            if (!empty($ov['name_ar'])) {
                 $module['name_ar'] = $ov['name_ar'];
             }
-            if (isset($ov['group_name'])) {
-                // The DB stores one canonical (English) group name. Keep the
-                // Arabic translation from info.php; if the module does not
-                // provide one, look it up in includes/groups.php.
+            if (!empty($ov['group_name'])) {
+                // The DB group is authoritative: take the Arabic name from the
+                // DB or groups.php - never from the stale info.php value.
                 $module['group_en'] = $ov['group_name'];
                 $module['group'] = $ov['group_name'];
-                if (empty($module['group_ar'])) {
+                $module['group_ar'] = !empty($ov['group_name_ar']) ? $ov['group_name_ar'] : '';
+                if ($module['group_ar'] === '') {
                     $groupConfig = find_group_config($ov['group_name']);
                     if ($groupConfig !== null && !empty($groupConfig['name_ar'])) {
                         $module['group_ar'] = $groupConfig['name_ar'];
                     }
                 }
             }
-            if (isset($ov['module_order'])) {
+            if (isset($ov['module_order']) && $ov['module_order'] !== null) {
                 $module['order'] = (int) $ov['module_order'];
             }
-            if (isset($ov['icon'])) {
+            if (!empty($ov['icon'])) {
                 $module['icon'] = $ov['icon'];
             }
-            if (isset($ov['description'])) {
+            if (isset($ov['menu']) && $ov['menu'] !== null) {
+                $module['menu'] = (bool) $ov['menu'];
+            }
+            if (isset($ov['submenu']) && $ov['submenu'] !== null) {
+                $module['submenu'] = (bool) $ov['submenu'];
+            }
+            if (!empty($ov['version'])) {
+                $module['version'] = $ov['version'];
+            }
+            if (!empty($ov['description_ar'])) {
+                $module['description_ar'] = $ov['description_ar'];
+            }
+            if (isset($ov['description']) && $ov['description'] !== null && $ov['description'] !== '') {
                 $module['description'] = $ov['description'];
                 $module['description_en'] = $ov['description'];
-                $module['description_ar'] = $ov['description'];
             }
         }
 
@@ -187,14 +249,16 @@ function db_get_module_overrides()
 
 /**
  * Synchronise modules from the filesystem into the opf_modules table.
- * Inserts new modules and updates existing ones (name, group, order, icon,
- * system flag). Preserves the enabled flag already stored in the DB.
  *
- * Scans every module folder, reads its info.php, and upserts a row.
+ * New modules are inserted. Existing rows are left untouched unless
+ * $force is true (the "Refresh from filesystem" button), so admin edits
+ * made in App Modules are never overwritten. The enabled flag is always
+ * preserved on existing rows.
  *
+ * @param bool $force  refresh metadata of existing rows from info.php
  * @return int  number of modules synced
  */
-function sync_modules_to_db()
+function sync_modules_to_db($force = false)
 {
     if (!function_exists('db_table') || !db_table_exists('modules')) {
         return 0;
@@ -232,36 +296,50 @@ function sync_modules_to_db()
         }
 
         $modules[] = array(
-            'slug'         => $slug,
-            'name_en'      => $nameEn,
-            'name_ar'      => $nameAr,
-            'description'  => isset($info['description_en']) ? (string) $info['description_en'] : '',
-            'icon'         => isset($info['icon']) ? (string) $info['icon'] : 'bi-puzzle',
-            'group_name'   => $group,
-            'enabled'      => !empty($info['enabled']) ? 1 : 0,
-            'system'       => !empty($info['system']) ? 1 : 0,
-            'module_order' => isset($info['order']) ? (int) $info['order'] : 100,
-            'updated_at'   => $now,
+            'slug'           => $slug,
+            'name_en'        => $nameEn,
+            'name_ar'        => $nameAr,
+            'description'    => isset($info['description_en']) ? (string) $info['description_en'] : '',
+            'description_ar' => isset($info['description_ar']) ? (string) $info['description_ar'] : '',
+            'icon'           => isset($info['icon']) ? (string) $info['icon'] : 'bi-puzzle',
+            'group_name'     => $group,
+            'group_name_ar'  => isset($info['group_ar']) ? (string) $info['group_ar'] : '',
+            'menu'           => !empty($info['menu']) ? 1 : 0,
+            'submenu'        => !empty($info['submenu']) ? 1 : 0,
+            'version'        => isset($info['version']) ? (string) $info['version'] : '1.0.0',
+            'author'         => isset($info['author']) ? (string) $info['author'] : '',
+            'enabled'        => !empty($info['enabled']) ? 1 : 0,
+            'system'         => !empty($info['system']) ? 1 : 0,
+            'module_order'   => isset($info['order']) ? (int) $info['order'] : 100,
+            'updated_at'     => $now,
         );
     }
 
     foreach ($modules as $m) {
-        $existing = db_row('SELECT slug, enabled FROM ' . db_table('modules') . ' WHERE slug = ?', [$m['slug']]);
-        if ($existing) {
-            // Preserve the DB-stored enabled flag; update everything else
-            db_update('modules', array(
-                'name_en'      => $m['name_en'],
-                'name_ar'      => $m['name_ar'],
-                'description'  => $m['description'],
-                'icon'         => $m['icon'],
-                'group_name'   => $m['group_name'],
-                'system'       => $m['system'],
-                'module_order' => $m['module_order'],
-                'updated_at'   => $m['updated_at'],
-            ), 'slug = ?', [$m['slug']]);
-        } else {
+        $existing = db_row('SELECT slug, enabled FROM ' . db_table('modules') . ' WHERE slug = ?', array($m['slug']));
+
+        if (!$existing) {
             db_insert('modules', $m);
+            continue;
         }
+
+        if ($force) {
+            // Explicit refresh: metadata follows the filesystem again,
+            // the admin's enabled toggle is preserved.
+            unset($m['enabled']);
+            db_update('modules', $m, 'slug = ?', array($m['slug']));
+        }
+    }
+
+    if ($force && !empty($modules)) {
+        // Explicit refresh also drops rows for modules that no longer exist
+        // on disk (their permission rows cascade with the foreign key).
+        $slugs = array();
+        foreach ($modules as $m) {
+            $slugs[] = $m['slug'];
+        }
+        $marks = implode(', ', array_fill(0, count($slugs), '?'));
+        db_exec('DELETE FROM ' . db_table('modules') . ' WHERE slug NOT IN (' . $marks . ')', $slugs);
     }
 
     return count($modules);
@@ -341,6 +419,68 @@ function module_set_flags($slug, array $flags)
     }
 
     return $ok;
+}
+
+/**
+ * Write values into a module's info.php file.
+ *
+ *   module_set_info_values('my_module', array('name_en' => 'X', 'menu' => false));
+ *
+ * String and boolean values are supported. Existing keys are updated in
+ * place; missing keys are appended to the returned array. The legacy
+ * single-language aliases (name, group, description) are kept in sync when
+ * they exist.
+ *
+ * @param string $slug
+ * @param array  $values
+ * @return bool  TRUE when the file was written
+ */
+function module_set_info_values($slug, array $values)
+{
+    $base = defined('OPENFRAME_PATH') ? OPENFRAME_PATH : dirname(__DIR__);
+    $infoFile = $base . '/modules/' . $slug . '/info.php';
+
+    if (!is_file($infoFile) || empty($values)) {
+        return false;
+    }
+
+    $content = file_get_contents($infoFile);
+    if ($content === false) {
+        return false;
+    }
+
+    // Keep the legacy aliases in sync when the file has them.
+    $aliases = array('name_en' => 'name', 'group_en' => 'group', 'description_en' => 'description');
+    foreach ($aliases as $source => $alias) {
+        if (isset($values[$source]) && !isset($values[$alias])
+            && preg_match("/'" . preg_quote($alias, '/') . "'\s*=>/", $content)) {
+            $values[$alias] = $values[$source];
+        }
+    }
+
+    foreach ($values as $name => $value) {
+        $literal = is_bool($value)
+            ? ($value ? 'true' : 'false')
+            : (is_int($value) || is_float($value)
+                ? (string) $value
+                : "'" . str_replace(array('\\', "'"), array('\\\\', "\\'"), (string) $value) . "'");
+
+        $keyPattern = "/'" . preg_quote($name, '/') . "'\s*=>/";
+        $valuePattern = "/('" . preg_quote($name, '/') . "'\s*=>\s*)(true|false|-?\d+(?:\.\d+)?|'(?:[^'\\\\]|\\\\.)*')/";
+
+        if (preg_match($valuePattern, $content)) {
+            $content = preg_replace_callback($valuePattern, function ($m) use ($literal) {
+                return $m[1] . $literal;
+            }, $content, 1);
+        } elseif (!preg_match($keyPattern, $content)) {
+            // Append to the returned array (handles both ] and ) endings).
+            $content = preg_replace_callback('/(\n\s*)(\]|\));(\s*)$/', function ($m) use ($name, $literal) {
+                return $m[1] . "    '" . $name . "' => " . $literal . ",\n" . $m[1] . $m[2] . ';' . $m[3];
+            }, $content, 1);
+        }
+    }
+
+    return file_put_contents($infoFile, $content) !== false;
 }
 
 /**

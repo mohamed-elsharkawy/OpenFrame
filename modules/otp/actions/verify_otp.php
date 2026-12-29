@@ -1,4 +1,9 @@
 <?php
+if (!defined('OPENFRAME')) {
+    http_response_code(403);
+    exit('Direct access is not allowed.');
+}
+
 /**
  * OpenFrame — Module: OTP / Action: verify_otp
  * Verify a TOTP code and complete login.
@@ -19,7 +24,8 @@ if (!$user) {
     exit;
 }
 
-if (!otp_is_privileged($user)) {
+// Defensive: a pending user must actually require OTP (privileged or opted in).
+if (!otp_required_for($user)) {
     otp_finish_login($user);
     flash('success', lang('msg.welcome_back', 'Welcome back.'));
     redirect(url('index.php?module=home'));

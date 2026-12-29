@@ -207,6 +207,32 @@ if (function_exists('db_table') && db_table_exists('module_permissions')) {
                             <input class="form-control" name="group_name" value="<?php echo e($dbRow['group_name'] ?? $mod['group'] ?? ''); ?>">
                         </div>
                         <div class="col-md-6">
+                            <label class="form-label"><?php echo e(lang('appmodules.group_ar', 'Group (Arabic)')); ?></label>
+                            <input class="form-control" name="group_name_ar" dir="rtl" value="<?php echo e($dbRow['group_name_ar'] ?? $mod['group_ar'] ?? ''); ?>">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label d-block"><?php echo e(lang('appmodules.visibility', 'Visibility')); ?></label>
+                            <div class="form-check form-switch d-inline-block me-3">
+                                <input class="form-check-input" type="checkbox" name="menu" value="1" id="menuSwitch"
+                                    <?php echo (!empty($dbRow['menu']) || (!isset($dbRow['menu']) || $dbRow['menu'] === null) && !empty($mod['menu'])) ? 'checked' : ''; ?>>
+                                <label class="form-check-label" for="menuSwitch"><?php echo e(lang('appmodules.show_in_menu', 'Show in Menu')); ?></label>
+                            </div>
+                            <div class="form-check form-switch d-inline-block">
+                                <input class="form-check-input" type="checkbox" name="submenu" value="1" id="submenuSwitch"
+                                    <?php echo (!empty($dbRow['submenu']) || (!isset($dbRow['submenu']) || $dbRow['submenu'] === null) && !empty($mod['submenu'])) ? 'checked' : ''; ?>>
+                                <label class="form-check-label" for="submenuSwitch"><?php echo e(lang('appmodules.show_in_submenu', 'Show in Side menu')); ?></label>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label d-block"><?php echo e(lang('appmodules.type', 'Type')); ?></label>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" name="system" value="1" id="systemSwitch"
+                                    <?php echo (!empty($dbRow['system']) || ((!isset($dbRow['system']) || $dbRow['system'] === null) && !empty($mod['system']))) ? 'checked' : ''; ?>>
+                                <label class="form-check-label" for="systemSwitch"><?php echo e(lang('appmodules.system_module', 'System module')); ?></label>
+                            </div>
+                            <div class="form-text"><?php echo e(lang('appmodules.cannot_disable_system', 'System modules cannot be disabled.')); ?></div>
+                        </div>
+                        <div class="col-md-6">
                             <label class="form-label"><?php echo e(lang('common.icon', 'Icon')); ?></label>
                             <input class="form-control" name="icon" value="<?php echo e($dbRow['icon'] ?? $mod['icon'] ?? 'bi-puzzle'); ?>">
                             <div class="form-text"><?php echo e(lang('appmodules.icon_help', 'Bootstrap Icons class name (e.g. bi-house-door).')); ?></div>

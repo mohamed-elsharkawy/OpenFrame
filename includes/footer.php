@@ -49,7 +49,7 @@ $isRtl      = (app_session_get('lang', OPENFRAME_DEFAULT_LANG) === 'ar');
         <span class="small text-muted">
             &copy; <?php echo date('Y'); ?> <?php echo e($appName); ?>.
             <?php echo e(lang('app.created_by', 'Created by OpenFrame')); ?>.
-            by&nbsp;<strong>OpenFrame</strong> v<?php echo e($appVersion); ?>.
+            by&nbsp;<strong><?php echo e($appName); ?></strong> v<?php echo e($appVersion); ?>.
         </span>
 
         <!-- Links -->

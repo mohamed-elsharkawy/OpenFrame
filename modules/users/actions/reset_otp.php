@@ -1,4 +1,13 @@
 <?php
+if (!defined('OPENFRAME')) {
+    http_response_code(403);
+    exit('Direct access is not allowed.');
+}
+
+if (!module_user_can_edit('users')) {
+    abort(403, lang('err.forbidden', 'You are not allowed to do that.'));
+}
+
 /**
  * OpenFrame — Module: Users / Action: reset_otp
  * Reset OTP for a user. Superadmin can reset anyone; admin cannot reset superadmins.

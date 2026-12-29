@@ -1,4 +1,13 @@
 <?php
+if (!defined('OPENFRAME')) {
+    http_response_code(403);
+    exit('Direct access is not allowed.');
+}
+
+if (!module_user_can_edit('appmodules')) {
+    abort(403, lang('err.forbidden', 'You are not allowed to do that.'));
+}
+
 /**
  * OpenFrame — Module: AppModules / Action: toggle
  * Toggle a module's enabled flag in info.php and the DB.

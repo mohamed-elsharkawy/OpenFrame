@@ -109,7 +109,7 @@ $availableLangs = get_available_languages();
                 <?php if (count($availableLangs) > 1): ?>
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle d-flex align-items-center gap-2" href="#" id="langDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="bi bi-globe me-1"></i>
+                            <i class="bi bi-globe fs-5"></i>
                             <?php echo e(app_session_get('lang', OPENFRAME_DEFAULT_LANG)); ?>
                         </a>
                         <ul class="dropdown-menu dropdown-menu-start" aria-labelledby="langDropdown">
@@ -124,8 +124,8 @@ $availableLangs = get_available_languages();
                 <?php if (current_user()): ?>
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle d-flex align-items-center gap-2" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="bi bi-person-circle me-1"></i>
-                            <span class="d-none d-sm-inline"><?php echo e(app_session_get('user_name', 'User')); ?></span>
+                            <i class="bi bi-person-circle fs-5"></i>
+                            <!-- <span class="d-none d-sm-inline"><?php echo e(app_session_get('user_name', 'User')); ?></span> -->
                         </a>
                         <ul class="dropdown-menu dropdown-menu-start" aria-labelledby="userDropdown">
                             <li><h6 class="dropdown-header"><?php echo e(current_user()['full_name'] ?: app_session_get('user_name', '')); ?></h6></li>

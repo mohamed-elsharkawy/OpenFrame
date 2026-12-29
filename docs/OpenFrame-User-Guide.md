@@ -1,6 +1,10 @@
-# OpenFrame — User Guide
+# OpenFrame Lite — User Guide
 
-> **Current API and install:** see [README.md](../README.md) and [DEVELOPER.md](DEVELOPER.md). OpenFrame now ships with login, roles, TOTP for admins, English/Arabic, and a Users module. This guide remains a step-by-step tutorial; when a recipe disagrees with the README, follow the README.
+> **Current API and install:** see [README.md](../README.md) and [DEVELOPER.md](DEVELOPER.md). OpenFrame Lite ships with login, roles, TOTP for admins, English/Arabic, users, countries, cities, App Modules, Permissions, Departments, System Settings, Data Export and a Landing page. This guide remains a step-by-step tutorial; when a recipe disagrees with the README, follow the README.
+>
+> **Module reference:** [MODULE-DEVELOPMENT.md](MODULE-DEVELOPMENT.md) ·
+> **Screen guide:** [USER-MANUAL.md](USER-MANUAL.md) ·
+> **Install:** [INSTALL.md](../INSTALL.md).
 
 <!-- cover -->
 
@@ -357,7 +361,10 @@ This file only returns an array. Each key tells OpenFrame something about the pa
 Create `modules/hello/index.php`:
 
 ```php
-<h1 class="h3">Hello, OpenFrame!</h1>
+<?php
+require_framework();
+?>
+<h1 class="h3">Hello, OpenFrame Lite!</h1>
 
 <p class="text-muted">
     This page was rendered at <?php echo e(date('H:i:s')); ?>.
@@ -367,6 +374,9 @@ Create `modules/hello/index.php`:
     If you can read this, the module works.
 </div>
 ```
+
+`require_framework()` blocks direct access to `modules/hello/index.php` and keeps
+every page going through the front controller.
 
 Reload the browser. **Hello** is now in the menu, and the page is at:
 
@@ -389,19 +399,21 @@ Modules are plain PHP, so a form works the normal way. This version counts how m
 
 ```php
 <?php
+require_framework();
+
 if (is_post()) {
     csrf_check();
-    $_SESSION['hello_count'] = (int) ($_SESSION['hello_count'] ?? 0) + 1;
+    app_session_set('hello_count', (int) app_session_get('hello_count', 0) + 1);
     flash('success', 'Thank you, your click was counted.');
     redirect(url('index.php?module=hello'));
 }
 
-$count = (int) ($_SESSION['hello_count'] ?? 0);
+$count = (int) app_session_get('hello_count', 0);
 ?>
 
-<h1 class="h3">Hello, OpenFrame!</h1>
+<h1 class="h3">Hello, OpenFrame Lite!</h1>
 
-<p>You have clicked <strong><?php echo $count; ?></strong> times.</p>
+<p>You have clicked <strong><?php echo (int) $count; ?></strong> times.</p>
 
 <form method="post">
     <?php echo csrf_field(); ?>
@@ -776,31 +788,98 @@ Before you move on, walk through this list. Each step catches a different class 
 - **Search.** Add a text input named `q`, append `AND (title LIKE ? OR body LIKE ?)` to the query, and pass two `'%' . $q . '%'` bindings.
 - **Sorting.** Allow only a fixed list of column names, then use `db_ident()` before putting one into `ORDER BY`.
 - **Soft delete.** Add a `deleted_at` column, set it instead of deleting, and add `WHERE deleted_at IS NULL` to every query.
-- **Audit.** Add `created_by` and fill it from `$_SESSION['user_id']`.
+- **Audit.** Add `created_by` and fill it from `(int) app_session_get('user_id', 0)`.
 
 <!-- pagebreak -->
 
-# 9. Exporting to PDF, Excel and Word
+# 9. Exporting to PDF, Excel, Word and CSV
 
-A web page is convenient for reading and terrible for archiving. Sooner or later someone asks for a PDF or a spreadsheet. OpenFrame does not bundle a report engine, but it works with the standard PHP libraries.
+OpenFrame Lite ships with offline exporters and importers - no Composer packages,
+no internet connection. They live in `includes/export.php` and `includes/import.php`.
 
-## 9.1 One-time setup: Composer
+## 9.1 Export a table
 
-Composer is the PHP package manager. Install it once, in the application folder:
+Load the exporter, then send the file:
 
-```text
-php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');"
-php composer-setup.php
-php -r "unlink('composer-setup.php');"
+```php
+<?php
+require_once OPENFRAME_PATH . '/includes/export.php';
+
+$rows = db_rows('SELECT * FROM ' . db_table('countries') . ' ORDER BY name_en');
+
+$columns = [
+    'id'      => 'ID',
+    'code'    => 'Code',
+    'name_en' => 'Name (English)',
+    'name_ar' => 'Name (Arabic)',
+];
+
+of_export_send('xlsx', 'countries', $columns, $rows, 'Countries');
 ```
 
-You now have `composer.phar`. Install a library with:
+`of_export_send()` sets the headers, streams the file and stops the request.
+The formats are:
 
-```text
-php composer.phar require mpdf/mpdf
+| Format | Extension | Notes |
+|---|---|---|
+| `csv` | `.csv` | Universal, UTF-8 |
+| `xlsx` | `.xlsx` | Excel (real spreadsheet file) |
+| `docx` | `.docx` | Word table |
+| `pdf` | `.pdf` | Standard fonts (Latin only) |
+
+> PDF uses the PDF standard fonts (single byte), so Arabic appears as `?`.
+> Use XLSX, DOCX or CSV for Arabic text.
+
+## 9.2 Offer a download button
+
+Export actions are usually GET links or POST forms in your module:
+
+```php
+<a class="btn btn-outline-success"
+   href="<?php echo e(url('index.php?module=invoices&action=export&format=xlsx')); ?>">
+    <i class="bi bi-file-earmark-excel me-1"></i>Excel
+</a>
 ```
 
-Then make the autoloader available to the whole application. In `index.php`, right after `config.php`:
+```php
+$action = input('action');
+if ($action === 'export') {
+    require_once OPENFRAME_PATH . '/includes/export.php';
+    $format = in_array(input('format'), of_export_formats(), true) ? input('format') : 'csv';
+    $rows = db_rows('SELECT * FROM ' . db_table('invoices') . ' ORDER BY id DESC');
+    of_export_send($format, 'invoices', ['id' => 'ID', 'title' => 'Title'], $rows, 'Invoices');
+}
+```
+
+## 9.3 Build the file without sending it
+
+```php
+$content = of_export_build('csv', $columns, $rows, 'Report');
+file_put_contents(OPENFRAME_PATH . '/backups/report.csv', $content);
+```
+
+## 9.4 Import a file
+
+```php
+require_once OPENFRAME_PATH . '/includes/import.php';
+
+$rows = of_import_read($_FILES['file']['tmp_name'], 'csv');   // array of rows
+
+$columns = ['code', 'name_en', 'name_ar'];
+$mapped  = of_import_map($rows, $columns);    // records + mapped/ignored/skipped
+
+foreach ($mapped['records'] as $record) {
+    db_insert('countries', $record);
+}
+```
+
+A full import form with a preview is already available in
+**Data Export & Import** (`?module=data_export`).
+
+## 9.5 When you really need a library
+
+If you need advanced PDF layouts, install a package with Composer and load its
+autoloader at the top of `index.php`:
 
 ```php
 $autoload = __DIR__ . '/vendor/autoload.php';
@@ -809,18 +888,7 @@ if (is_file($autoload)) {
 }
 ```
 
-The `is_file()` check means the application still runs if `vendor/` is missing.
-
-## 9.2 The rule that saves hours
-
-Every export has the same shape:
-
-1. clear the output buffer;
-2. set the response headers;
-3. write the file to `php://output` or `Output()`;
-4. `exit`.
-
-Clearing the buffer is not optional. OpenFrame buffers output so it can send a 404 after the menu. Without clearing, your PDF starts with the HTML of the navbar and the file is corrupt.
+Clear the output buffer before sending a binary file:
 
 ```php
 while (ob_get_level() > 0) {
@@ -828,359 +896,134 @@ while (ob_get_level() > 0) {
 }
 ```
 
-## 9.3 A PDF with mPDF
 
-```text
-php composer.phar require mpdf/mpdf
-```
+# 10. Users, roles and permissions
 
-```php
-<?php
-$visitors = db_rows('SELECT full_name, purpose, entry_time FROM visits ORDER BY id DESC');
+OpenFrame Lite already ships with authentication, so you rarely write a login page
+yourself. This chapter shows what exists and how to use it in your own modules.
 
-$html  = '<h1>Visitors report</h1>';
-$html .= '<table border="1" cellpadding="6" width="100%">';
-$html .= '<thead><tr><th>Name</th><th>Purpose</th><th>Time</th></tr></thead><tbody>';
+## 10.1 The built-in account system
 
-foreach ($visitors as $row) {
-    $html .= '<tr>'
-           . '<td>' . e($row['full_name']) . '</td>'
-           . '<td>' . e($row['purpose']) . '</td>'
-           . '<td>' . e($row['entry_time']) . '</td>'
-           . '</tr>';
-}
+The `opf_users` table stores accounts:
 
-$html .= '</tbody></table>';
+| Column | Purpose |
+|---|---|
+| `id` | Primary key |
+| `username` | Unique sign-in name |
+| `full_name` | Display name |
+| `password_hash` | AES-256-CBC encrypted password (`encrypt_password()`) |
+| `level` | `superadmin`, `admin` or `user` |
+| `permissions` | Optional comma-separated permission keys |
+| `otp_secret` / `otp_enabled` | Authenticator (TOTP) state |
 
-while (ob_get_level() > 0) {
-    ob_end_clean();
-}
+Manage accounts in **Users** (`?module=users`). Passwords are never stored in
+plain text.
 
-$mpdf = new \Mpdf\Mpdf([
-    'tempDir' => OPENFRAME_PATH . '/storage/tmp',
-    'format'  => 'A4',
-]);
+## 10.2 The three levels
 
-$mpdf->SetTitle('Visitors report');
-$mpdf->WriteHTML($html);
-$mpdf->Output('visitors.pdf', \Mpdf\Output\Destination::INLINE);
-exit;
-```
+| Level | Meaning |
+|---|---|
+| `superadmin` | Everything |
+| `admin` | Management screens |
+| `user` | Regular use |
 
-Create the temporary folder once and make sure it is writable:
+## 10.3 Protecting a module
 
-```php
-if (!is_dir(OPENFRAME_PATH . '/storage/tmp')) {
-    mkdir(OPENFRAME_PATH . '/storage/tmp', 0775, true);
-}
-```
-
-For Arabic, add three options and set the direction:
-
-```php
-$mpdf = new \Mpdf\Mpdf([
-    'mode'             => 'utf-8',
-    'format'           => 'A4',
-    'autoScriptToLang' => true,
-    'autoLangToFont'   => true,
-    'tempDir'          => OPENFRAME_PATH . '/storage/tmp',
-]);
-
-$mpdf->SetDirectionality('rtl');
-$mpdf->WriteHTML('<html dir="rtl"><body>مرحبا بكم</body></html>');
-```
-
-## 9.4 An Excel file with PhpSpreadsheet
-
-```text
-php composer.phar require phpoffice/phpspreadsheet
-```
+Add these guards at the top of `index.php`:
 
 ```php
 <?php
-use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+require_framework();                         // must be a front-controller request
+require_login();                             // any signed-in user
 
-$rows = db_rows('SELECT full_name, purpose, entry_time FROM visits ORDER BY id DESC');
-
-$book  = new Spreadsheet();
-$sheet = $book->getActiveSheet();
-$sheet->setTitle('Visits');
-
-$sheet->fromArray(['Name', 'Purpose', 'Time'], null, 'A1');
-$sheet->getStyle('A1:C1')->getFont()->setBold(true);
-
-$line = 2;
-
-foreach ($rows as $row) {
-    $sheet->setCellValue('A' . $line, $row['full_name']);
-    $sheet->setCellValue('B' . $line, $row['purpose']);
-    $sheet->setCellValue('C' . $line, $row['entry_time']);
-    $line++;
-}
-
-$sheet->getColumnDimension('A')->setWidth(32);
-$sheet->getColumnDimension('B')->setWidth(32);
-$sheet->getColumnDimension('C')->setWidth(20);
-$sheet->freezePane('A2');
-
-while (ob_get_level() > 0) {
-    ob_end_clean();
-}
-
-header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-header('Content-Disposition: attachment; filename="visits-' . date('Ymd') . '.xlsx"');
-
-$writer = new Xlsx($book);
-$writer->save('php://output');
-
-$book->disconnectWorksheets();
-exit;
+// or restrict further:
+require_any_level(['superadmin', 'admin']);   // 403 for regular users
+// require_level('superadmin');              // exact level
 ```
 
-One caution: a value that begins with `=`, `+`, `-` or `@` is treated as a formula by Excel. When the value comes from a visitor, write it as text explicitly:
+## 10.4 Reading the current user
 
 ```php
-use PhpOffice\PhpSpreadsheet\Cell\DataType;
-
-$sheet->setCellValueExplicit('A' . $line, $row['full_name'], DataType::TYPE_STRING);
-```
-
-## 9.5 A Word file with PHPWord
-
-```text
-php composer.phar require phpoffice/phpword
-```
-
-```php
-<?php
-use PhpOffice\PhpWord\PhpWord;
-use PhpOffice\PhpWord\IOFactory;
-
-$rows = db_rows('SELECT full_name, purpose FROM visits ORDER BY id DESC');
-
-$document = new PhpWord();
-$section  = $document->addSection();
-
-$section->addText('Visitors report', ['bold' => true, 'size' => 18]);
-$section->addText('Generated ' . now(), ['size' => 9, 'color' => '666666']);
-$section->addTextBreak();
-
-$table = $section->addTable(['borderSize' => 6, 'borderColor' => 'BFBFBF']);
-
-$table->addRow();
-$table->addCell(5000)->addText('Name', ['bold' => true]);
-$table->addCell(5000)->addText('Purpose', ['bold' => true]);
-
-foreach ($rows as $row) {
-    $table->addRow();
-    $table->addCell(5000)->addText($row['full_name']);
-    $table->addCell(5000)->addText($row['purpose']);
+$user = current_user();        // row from opf_users, or null
+if ($user) {
+    echo e($user['full_name']);
+    echo e($user['level']);
 }
-
-while (ob_get_level() > 0) {
-    ob_end_clean();
-}
-
-header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-header('Content-Disposition: attachment; filename="visits-' . date('Ymd') . '.docx"');
-
-$writer = IOFactory::createWriter($document, 'Word2007');
-$writer->save('php://output');
-exit;
-```
-
-For right-to-left Arabic, mark the paragraph as bidirectional:
-
-```php
-$section->addText('مرحبا بكم', ['rtl' => true], ['bidi' => true]);
-```
-
-## 9.6 PHPExcel is retired
-
-You may find old code that uses PHPExcel. It no longer works on PHP 8 and receives no fixes. PhpSpreadsheet is its official replacement, and the code is similar: `PHPExcel` becomes `Spreadsheet`, and `PHPExcel_IOFactory` becomes `IOFactory`. Migrate rather than patch.
-
-## 9.7 Which format should I use?
-
-| Need | Format | Library |
-|---|---|---|
-| Printable report for email or archiving | PDF | mPDF |
-| Data someone will filter, sort or chart | Excel (`.xlsx`) | PhpSpreadsheet |
-| Editable letter or report | Word (`.docx`) | PHPWord |
-| Simple data exchange, huge exports | CSV | Plain PHP (`fputcsv`) |
-
-For a very large export, CSV is the fastest and uses almost no memory. For anything that must look identical on every machine, PDF is the safe choice.
-
-<!-- pagebreak -->
-
-# 10. Adding users and permissions
-
-OpenFrame has no built-in login. This chapter shows a small, complete pattern you can adapt. It uses two levels — a normal user and an administrator — which covers most internal applications.
-
-## 10.1 The users table
-
-```sql
-CREATE TABLE users (
-  id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  username      VARCHAR(60)  NOT NULL UNIQUE,
-  full_name     VARCHAR(120) NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
-  level         VARCHAR(20)  NOT NULL DEFAULT 'user',
-  created_at    DATETIME NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-```
-
-Never store the password itself. Store a hash produced by `password_hash()`, and check it with `password_verify()`.
-
-## 10.2 Creating the first account
-
-Because there is no account yet, run this once from the command line or from a temporary page:
-
-```php
-<?php
-db_insert('users', [
-    'username'      => 'admin',
-    'full_name'     => 'System Administrator',
-    'password_hash' => password_hash('ChangeMe123!', PASSWORD_DEFAULT),
-    'level'         => 'admin',
-    'created_at'    => now(),
-]);
-
-echo 'Administrator created.';
-```
-
-Delete or disable that page immediately afterwards.
-
-## 10.3 The sign-in page
-
-`modules/login/index.php`:
-
-```php
-<?php
-if (is_post()) {
-    csrf_check();
-
-    $user = db_row('SELECT * FROM users WHERE username = ?', [input('username')]);
-
-    if ($user && password_verify(input('password'), $user['password_hash'])) {
-        session_regenerate_id(true);
-        $_SESSION['user_id']    = (int) $user['id'];
-        $_SESSION['user_level'] = $user['level'];
-        flash('success', 'Welcome back, ' . $user['full_name'] . '.');
-        redirect(url('index.php?module=home'));
-    }
-
-    flash('danger', 'Wrong username or password.');
-    redirect(url('index.php?module=login'));
-}
-?>
-
-<form method="post" class="mx-auto" style="max-width: 380px">
-    <?php echo csrf_field(); ?>
-    <h1 class="h4 mb-3">Sign in</h1>
-    <input class="form-control mb-2" name="username" placeholder="Username" required autofocus>
-    <input class="form-control mb-3" name="password" type="password"
-           placeholder="Password" required>
-    <button class="btn btn-primary w-100" type="submit">Sign in</button>
-</form>
-```
-
-Note `session_regenerate_id(true)`: it gives the visitor a new session id after login, which prevents a class of session-fixation attacks. It costs one line.
-
-## 10.4 Protecting pages
-
-Add three small helpers to `includes/helpers.php`:
-
-```php
-function current_user()
-{
-    if (empty($_SESSION['user_id'])) {
-        return null;
-    }
-
-    return db_find('users', (int) $_SESSION['user_id']);
-}
-
-function require_login()
-{
-    if (!current_user()) {
-        redirect(url('index.php?module=login'));
-    }
-}
-
-function require_admin()
-{
-    require_login();
-
-    $user = current_user();
-
-    if ($user['level'] !== 'admin') {
-        abort(403, 'You do not have permission to open this page.');
-    }
-}
-```
-
-Then put one line at the top of every protected module:
-
-```php
-require_admin();     // administrators only
-require_login();     // any signed-in user
 ```
 
 ## 10.5 Hiding links is not protection
 
-You may be tempted to hide menu items for normal users:
+Hiding a menu item improves the interface, but the URL still works if someone
+types it. Always keep the guard inside the module:
 
 ```php
-if ($_SESSION['user_level'] === 'admin') {
-    echo '<a href="…">Users</a>';
+if (module_user_can_edit('notes')) {
+    echo '<a class="btn btn-primary" href="…">New note</a>';
 }
 ```
 
-That improves the interface, but it is **not** security: the URL still works if someone types it. Always pair hidden links with `require_admin()` inside the module.
-
-## 10.6 A logout link
+and in the action:
 
 ```php
-<?php
-if (is_post()) {
-    csrf_check();
-    $_SESSION = [];
-    session_destroy();
-    redirect(url('index.php?module=login'));
+if (!module_user_can_edit('notes')) {
+    abort(403, 'You do not have permission to edit notes.');
 }
-?>
-
-<form method="post" class="d-inline">
-    <?php echo csrf_field(); ?>
-    <button class="btn btn-link p-0" type="submit">Sign out</button>
-</form>
 ```
 
-Read the next chapter before you go live — it covers the remaining essentials in one checklist.
+## 10.6 Per-module permissions
 
-<!-- pagebreak -->
+The **App Modules** screen stores `can_view` / `can_edit` per user and module.
+The framework already enforces `can_view` for routing and the menus. Use
+`module_user_can_edit()` for write buttons and actions.
+
+## 10.7 Permission profiles
+
+For larger teams, the **Permissions** module bundles module access and
+fine-grained keys into profiles, then assigns them to users or departments.
+Check a key with:
+
+```php
+if (!of_user_can('notes.approve')) {
+    abort(403);
+}
+```
+
+## 10.8 Signing out
+
+The login module handles sign-out for you:
+
+```html
+<a class="btn btn-outline-danger" href="<?php echo e(url('index.php?module=login&action=logout')); ?>">
+    Sign out
+</a>
+```
+
+`logout_user()` clears the session keys, regenerates the session id and redirects
+to the landing page.
+
+## 10.9 Two-factor authentication
+
+Superadmins and admins must verify a 6-digit TOTP code after their password.
+Any other account can enable OTP from **Profile**. If a user loses their
+authenticator, an admin resets it from **Users** (shield icon).
 
 # 11. Arabic and right-to-left layouts
 
-OpenFrame ships as an English, left-to-right interface. Making it bilingual takes four small changes.
+OpenFrame ships with English (LTR) and Arabic (RTL) already wired. This chapter
+explains how it works so you can extend it.
 
-## 11.1 Store the language in the session
+## 11.1 The language is stored in the session
 
 ```php
 <?php
-$available = ['en', 'ar'];
-
-$lang = $_GET['lang'] ?? $_SESSION['lang'] ?? 'en';
-
-if (!in_array($lang, $available, true)) {
-    $lang = 'en';
-}
-
-$_SESSION['lang'] = $lang;
+// Already handled by index.php + load_lang():
+// ?lang= → session → OPENFRAME_DEFAULT_LANG
+$lang = app_session_get('lang', 'en');
 ```
 
-Place this in `includes/config.php` after `session_start()`, or in a new `includes/lang.php` that `index.php` requires.
+Never touch `$_SESSION` directly - use the per-app helpers
+(`app_session_get()`, `app_session_set()`, ...) so multiple OpenFrame apps on
+one server keep separate state.
 
 ## 11.2 Keep the words in two files
 
@@ -1206,36 +1049,29 @@ return [
 ];
 ```
 
-A tiny loader makes them available everywhere:
+The framework already provides the loader:
 
 ```php
-function lang($key, $default = '')
-{
-    static $words = null;
-
-    if ($words === null) {
-        $file  = OPENFRAME_PATH . '/lang/' . ($_SESSION['lang'] ?? 'en') . '.php';
-        $words = is_file($file) ? require $file : [];
-    }
-
-    return $words[$key] ?? ($default !== '' ? $default : $key);
-}
+echo lang('nav.home');                     // translated
+echo lang('nav.home', 'Home');              // with fallback
+echo lang('notes.count', '{count} note(s)', ['{count}' => 3]);  // placeholders
 ```
 
 Then use `lang('nav.home')` instead of the English word.
 
 ## 11.3 Set the page direction
 
-In `includes/header.php`, replace the hard-coded `<html lang="en">` with:
+`includes/header.php` already does this with the built-in helpers:
 
 ```php
-<?php $isRtl = (($_SESSION['lang'] ?? 'en') === 'ar'); ?>
+<?php $isRtl = is_rtl(); ?>
 <!DOCTYPE html>
-<html lang="<?php echo e($_SESSION['lang'] ?? 'en'); ?>"
-      dir="<?php echo $isRtl ? 'rtl' : 'ltr'; ?>">
+<html lang="<?php echo e(html_lang()); ?>"
+      dir="<?php echo e(html_dir()); ?>">
 ```
 
-Bootstrap includes an RTL build. Copy `bootstrap.rtl.min.css` into `assets/css/` and choose the file:
+Bootstrap includes an RTL build, so the header swaps the stylesheet and the
+RTL layout partials automatically:
 
 ```php
 <?php $bootstrap = $isRtl ? 'bootstrap.rtl.min.css' : 'bootstrap.min.css'; ?>
